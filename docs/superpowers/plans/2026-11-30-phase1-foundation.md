@@ -118,7 +118,9 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
   - `product_prices(productId, tier in {retail, semiWholesale, wholesale}, priceCentimes)`
   - `suppliers(id, name, phone?, whatsapp?, viber?, email?)`
   - `supplier_prices(productId, supplierId, unitCostCentimes, updatedAt)` unique (productId, supplierId)
-  - `stock_movements(id, productId, qty (+in/−out, int), kind in {purchase, sale, adjust}, refId, at)`
+  - `products.tracksExpiry bool default false`, `products.expiryAlertDays int default 30`
+  - `batches(id, productId, expiresOn date?, lotNumber?, purchaseLineId?, createdAt)` — one per purchase line of an expiry-tracked product; a single implicit batch per product otherwise
+  - `stock_movements(id, productId, batchId, qty (+in/−out, int), kind in {purchase, sale, adjust}, refId, at)`
   - `sales`, `sale_lines`, `purchases`, `purchase_lines` (columns as needed by Tasks 4–5)
 - `CatalogService(AppDatabase db)`:
   - `Future<String> saveProduct(ProductInput input)` — throws `DuplicateBarcodeException(code)` if any barcode belongs to another product.
@@ -145,7 +147,8 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 **Interfaces:**
 - Consumes: `CatalogService`, `AppDatabase`, `bestPurchaseOffer`.
 - Produces: `PurchaseService(AppDatabase db)` with
-  - `Future<String> recordPurchase({required String supplierId, required List<PurchaseLineInput> lines, DateTime? at})` — one transaction: insert purchase + lines, `+qty` stock movements, upsert supplier price to the line cost, set product `lastPurchaseAt/SupplierId/CostCentimes`.
+  - `PurchaseLineInput(productId, qty, unitCostCentimes, {DateTime? expiresOn, String? lotNumber})` — `expiresOn` required when product `tracksExpiry` (else `MissingExpiryException`).
+  - `Future<String> recordPurchase({required String supplierId, required List<PurchaseLineInput> lines, DateTime? at})` — one transaction: create a batch per line, insert purchase + lines, `+qty` stock movements, upsert supplier price to the line cost, set product `lastPurchaseAt/SupplierId/CostCentimes`.
   - `PurchaseProfitPreview previewProfit(List<PurchaseLineInput> lines, {PriceTier tier = PriceTier.retail})` (async, reads current tier prices): per line `unitProfitCentimes = tierPrice − unitCost`, `marginPercent`, `lineProfitCentimes = unitProfit × qty`, `belowCost` flag; totals `expectedProfitCentimes`, `expectedMarginPercent`.
   - `Future<Map<String, List<ProposedOrderLine>>> proposeOrder(List<({String productId, int qty})> items)` — groups items by `bestPurchaseOffer` supplierId; items with no supplier go under key `''`.
 
@@ -163,10 +166,11 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
   - `enum PaymentMethod { cash, card, debt, mixed }`
   - `class Payment { final PaymentMethod method; final int cashCentimes, cardCentimes, debtCentimes; final String? cardReference; final String? customerId; }`
   - `void validatePayment(Payment p, int totalCentimes)` — throws `PaymentMismatchException` unless parts sum to total; `debt > 0` requires `customerId`.
-  - `SaleService(AppDatabase db)`: `Future<SaleResult> recordSale({required List<SaleLineInput> lines, required Payment payment, required bool allowBelowCost})` where `SaleLineInput(productId, qty, unitPriceCentimes)`; throws `BelowCostException(productId)` when a line is below its **actual last purchase cost** (fallback highest supplier cost) and `allowBelowCost` is false; writes `−qty` movements; sets `lastSaleAt/lastSalePriceCentimes`; `SaleResult.negativeStockProductIds` lists lines that went below zero.
+  - `SaleService(AppDatabase db)`: `Future<SaleResult> recordSale({required List<SaleLineInput> lines, required Payment payment, required bool allowBelowCost})` where `SaleLineInput(productId, qty, unitPriceCentimes)`; throws `BelowCostException(productId)` when a line is below its **actual last purchase cost** (fallback highest supplier cost) and `allowBelowCost` is false; writes `−qty` movements taken from batches **FEFO** (earliest `expiresOn` first, split across batches when needed); throws `ExpiredBatchException` if only expired stock remains and `allowExpired` is false; sets `lastSaleAt/lastSalePriceCentimes`; `SaleResult.negativeStockProductIds` lists lines that went below zero.
+  - `Future<List<BatchView>> expiringSoon({required DateTime today})` and `expired(...)` (simple lists; full alerts UI in phase 4)
   - `Future<CashSummary> daySummary(DateTime day)` → `cashCentimes`, `cardCentimes`, `debtCentimes`, `profitCentimes` (profit uses actual last purchase cost, not the cautious highest cost).
 
-- [ ] **Step 1: Failing tests:** mixed 10000 cash + 8000 card on total 18000 OK; 10000 + 7000 → `PaymentMismatchException`, no rows written; selling زيت at 11000 when cost 12000 → `BelowCostException`, with `allowBelowCost: true` succeeds; selling 25 with stock 20 → success and `negativeStockProductIds` contains زيت; `daySummary` after one cash sale 18000 and one card sale 18000 (cost 12000 each) → cash 18000, card 18000, profit 12000.
+- [ ] **Step 1: Failing tests:** mixed 10000 cash + 8000 card on total 18000 OK; 10000 + 7000 → `PaymentMismatchException`, no rows written; selling زيت at 11000 when cost 12000 → `BelowCostException`, with `allowBelowCost: true` succeeds; selling 25 with stock 20 → success and `negativeStockProductIds` contains زيت; FEFO: batches 10 exp 2026-12-10 and 10 exp 2027-01-05, sell 12 → 10 from the December batch, 2 from January; `expiringSoon(today: 2026-11-30)` lists the December batch (within 30 days); `daySummary` after one cash sale 18000 and one card sale 18000 (cost 12000 each) → cash 18000, card 18000, profit 12000.
 - [ ] **Step 2–5:** fail → implement → green → commit `feat(sales): sales with cash/card/debt/mixed and loss protection`.
 
 ### Task 6: Arabic/French localization and theme

@@ -196,9 +196,10 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 **Interfaces:**
 - Consumes: `CatalogService`, `PurchaseService`, `SaleService`, `formatDzd`.
 - `ProductImagePicker` (image_picker): camera or gallery on Android, file picker on Windows; compresses to ≤ 800px JPEG and stores in app documents dir; image shown on product card, sale lines and search results (placeholder icon when none).
+- `SaleShortcuts` (Flutter `Shortcuts`/`Actions`): F1 help overlay, F2 focus barcode, F4 edit qty, F8 cycle payment method, F9 confirm, Esc cancel, +/− qty, Delete remove line, ↑/↓ move selection; focus returns to barcode field after each action; buttons show their key.
 - `BarcodeInput`: on Windows a focused text field (USB scanner types + Enter); on Android adds a camera button (mobile_scanner, torch toggle).
 
-- [ ] **Step 1:** Failing widget tests: product detail for the spec example shows `أفضل سعر: أيوب 120 دج` (ar) and suggested `180 دج`, supplier with no price shows `—`; sale page: scanning a known barcode adds a line at the retail tier price; choosing «بطاقة/Carte» shows the optional reference field; a below-cost line shows a warning and the confirm button asks for override (only if user has permission flag `allowBelowCost`, default true in phase 1).
+- [ ] **Step 1:** Failing widget tests: product detail for the spec example shows `أفضل سعر: أيوب 120 دج` (ar) and suggested `180 دج`, supplier with no price shows `—`; sale page: scanning a known barcode adds a line at the retail tier price; choosing «بطاقة/Carte» shows the optional reference field; pressing F9 confirms the sale and focus returns to the barcode field; F8 cycles cash→card→debt→mixed; + on the selected line increases qty by 1; a below-cost line shows a warning and the confirm button asks for override (only if user has permission flag `allowBelowCost`, default true in phase 1).
 - [ ] **Step 2–5:** fail → implement → green → commit `feat(ui): product, supplier, purchase and sale screens`.
 
 ### Task 8: Release builds

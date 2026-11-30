@@ -70,3 +70,38 @@ jobs:
           name: mlk-sync-store-windows
           path: mlk-sync-store-windows.zip
           retention-days: 7
+
+  # Direct download links for testing (fixed URLs, no GitHub login needed):
+  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-test.apk
+  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
+  publish-test:
+    needs: [android, windows]
+    if: always() && needs.android.result == 'success' && github.ref == 'refs/heads/feat/phase1-foundation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Rename files
+        run: |
+          mv out/mlk-sync-store-debug-apk/app-debug.apk MLK-Sync-Store-test.apk
+          if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
+            mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip MLK-Sync-Store-Windows.zip
+          fi
+          ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test
+          target_commitish: ${{ github.sha }}
+          name: نسخة تجريبية — MLK Sync Store
+          prerelease: true
+          body: |
+            نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).
+            - هاتف أندرويد: MLK-Sync-Store-test.apk
+            - حاسوب Windows: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
+          files: |
+            MLK-Sync-Store-test.apk
+            MLK-Sync-Store-Windows.zip
+          fail_on_unmatched_files: false

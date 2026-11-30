@@ -118,6 +118,29 @@ class StockMovements extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+class Purchases extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get supplierId => text().references(Suppliers, #id)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get totalCentimes => integer()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class PurchaseLines extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get purchaseId => text().references(Purchases, #id)();
+  TextColumn get productId => text().references(Products, #id)();
+  TextColumn get batchId => text().nullable().references(Batches, #id)();
+  IntColumn get qty => integer()();
+  IntColumn get unitCostCentimes => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Small key/value store (barcode sequence, language, …).
 class Settings extends Table {
   TextColumn get key => text()();
@@ -137,6 +160,8 @@ class Settings extends Table {
     SupplierPrices,
     Batches,
     StockMovements,
+    Purchases,
+    PurchaseLines,
     Settings,
   ],
 )

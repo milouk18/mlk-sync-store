@@ -11,10 +11,15 @@ int ceilDiv(int numerator, int denominator) {
   return r > 0 ? q + 1 : q;
 }
 
+/// Narrow no-break space used between thousands.
+const thousandsSeparator = '\u202F';
+
 /// Formats [centimes] as Algerian dinars.
 ///
 /// `formatDzd(18000, 'ar')` → `180 دج`, `formatDzd(18000, 'fr')` → `180 DA`.
-/// Thousands are separated by a space; centimes are shown only when not zero
+/// Thousands are separated by a narrow no-break space (U+202F): unlike a
+/// plain space it keeps the digits together inside Arabic right-to-left text,
+/// so `1 200` never shows as `200 1`. Centimes are shown only when not zero
 /// (`formatDzd(12345, 'fr')` → `123,45 DA`).
 String formatDzd(int centimes, String locale) {
   final negative = centimes < 0;
@@ -25,13 +30,14 @@ String formatDzd(int centimes, String locale) {
   final digits = dinars.toString();
   final grouped = StringBuffer();
   for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write(' ');
+    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write(thousandsSeparator);
     grouped.write(digits[i]);
   }
 
   var amount = grouped.toString();
   if (cents != 0) amount = '$amount,${cents.toString().padLeft(2, '0')}';
-  if (negative) amount = '-$amount';
+  // LRM keeps the minus sign on the left inside Arabic text.
+  if (negative) amount = '\u200E-$amount';
 
   final symbol = locale.startsWith('ar') ? 'دج' : 'DA';
   return '$amount $symbol';

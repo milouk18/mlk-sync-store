@@ -68,9 +68,11 @@ void main() {
     });
 
     test('thousands, centimes and negatives', () {
-      expect(formatDzd(125000000, 'fr'), '1 250 000 DA');
+      expect(formatDzd(125000000, 'fr'), '1\u202F250\u202F000 DA');
+      expect(formatDzd(120000, 'ar'), '1\u202F200 دج');
+      expect(formatDzd(120000, 'ar'), isNot(contains('1 200')));
       expect(formatDzd(12345, 'fr'), '123,45 DA');
-      expect(formatDzd(-5000, 'ar'), '-50 دج');
+      expect(formatDzd(-5000, 'ar'), '\u200E-50 دج');
       expect(formatDzd(0, 'fr'), '0 DA');
     });
   });

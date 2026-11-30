@@ -26,7 +26,7 @@ void main() {
       await tester.tap(find.text('زيت')); // must be hittable
       await settle(tester);
       expect(find.text('أسعار الموردين'), findsOneWidget);
-      await tester.pageBack();
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await settle(tester);
 
       await tester.tap(find.text('الشراء').first);

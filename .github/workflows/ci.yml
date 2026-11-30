@@ -4,6 +4,15 @@ on:
     branches-ignore: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows:
+        description: Build Windows too
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -36,9 +45,11 @@ jobs:
         with:
           name: mlk-sync-store-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
 
   windows:
     needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.windows || contains(github.event.head_commit.message, '[windows]')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,3 +67,4 @@ jobs:
         with:
           name: mlk-sync-store-windows
           path: mlk-sync-store-windows.zip
+          retention-days: 7

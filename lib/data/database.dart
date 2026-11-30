@@ -141,6 +141,46 @@ class PurchaseLines extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+class Customers extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get name => text()();
+  TextColumn get phone => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Sales extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get totalCentimes => integer()();
+
+  /// `PaymentMethod.name`: cash, card, debt, mixed.
+  TextColumn get method => text()();
+  IntColumn get cashCentimes => integer().withDefault(const Constant(0))();
+  IntColumn get cardCentimes => integer().withDefault(const Constant(0))();
+  IntColumn get debtCentimes => integer().withDefault(const Constant(0))();
+  TextColumn get cardReference => text().nullable()();
+  TextColumn get customerId => text().nullable().references(Customers, #id)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class SaleLines extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get saleId => text().references(Sales, #id)();
+  TextColumn get productId => text().references(Products, #id)();
+  IntColumn get qty => integer()();
+  IntColumn get unitPriceCentimes => integer()();
+
+  /// Actual cost at sale time (last purchase cost), used for real profit.
+  IntColumn get unitCostCentimes => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Small key/value store (barcode sequence, language, …).
 class Settings extends Table {
   TextColumn get key => text()();
@@ -162,6 +202,9 @@ class Settings extends Table {
     StockMovements,
     Purchases,
     PurchaseLines,
+    Customers,
+    Sales,
+    SaleLines,
     Settings,
   ],
 )

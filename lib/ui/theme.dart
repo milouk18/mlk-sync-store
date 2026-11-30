@@ -12,7 +12,7 @@ abstract final class Brand {
   static const danger = Color(0xFFB3261E);
 }
 
-ThemeData buildTheme(Brightness brightness) {
+ThemeData buildTheme(Brightness brightness, {String? fontFamily}) {
   final light = brightness == Brightness.light;
   final base = ColorScheme.fromSeed(
     seedColor: Brand.primary,
@@ -33,6 +33,7 @@ ThemeData buildTheme(Brightness brightness) {
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: fontFamily,
     colorScheme: scheme,
     scaffoldBackgroundColor: light ? Brand.ground : null,
     inputDecorationTheme: InputDecorationTheme(

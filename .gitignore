@@ -12,3 +12,5 @@ web/
 .flutter-plugins
 .flutter-plugins-dependencies
 pubspec.lock
+screenshots/fonts/
+screenshots/shots/

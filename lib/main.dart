@@ -17,13 +17,16 @@ Future<void> main() async {
 }
 
 class MlkSyncStoreApp extends StatefulWidget {
-  const MlkSyncStoreApp({super.key, this.locale, this.services});
+  const MlkSyncStoreApp({super.key, this.locale, this.services, this.fontFamily});
 
   /// Null in tests: Arabic, not saved.
   final LocaleController? locale;
 
   /// Null in tests: an empty in-memory database.
   final Services? services;
+
+  /// Font family for the whole app (null: the system font).
+  final String? fontFamily;
 
   @override
   State<MlkSyncStoreApp> createState() => _MlkSyncStoreAppState();
@@ -51,8 +54,8 @@ class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
+        theme: buildTheme(Brightness.light, fontFamily: widget.fontFamily),
+        darkTheme: buildTheme(Brightness.dark, fontFamily: widget.fontFamily),
         themeMode: ThemeMode.light,
         home: AppShell(locale: locale),
         ),

@@ -117,3 +117,38 @@ jobs:
             MLK-Sync-Store-test-32bit.apk
             MLK-Sync-Store-Windows.zip
           fail_on_unmatched_files: false
+
+  # Real screenshots of the app (approved font), pushed to the
+  # `screenshots` branch so they can be viewed or shared.
+  screenshots:
+    needs: test
+    if: github.ref == 'refs/heads/feat/phase1-foundation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: bash tool/bootstrap.sh
+      - run: flutter pub get
+      - run: if grep -q build_runner pubspec.yaml; then dart run build_runner build --delete-conflicting-outputs; fi
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
+      - name: Fonts
+        run: |
+          mkdir -p screenshots/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -fsSL -o screenshots/fonts/IBMPlexSansArabic-$w.ttf \
+              "https://github.com/google/fonts/raw/main/ofl/ibmplexsansarabic/IBMPlexSansArabic-$w.ttf"
+          done
+          ROOT="$(dirname "$(dirname "$(readlink -f "$(which flutter)")")")"
+          cp "$ROOT/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf" screenshots/fonts/
+          ls -la screenshots/fonts
+      - run: flutter test --update-goldens screenshots/
+      - name: Push to the screenshots branch
+        run: |
+          cd screenshots/shots
+          git init -q -b screenshots
+          git add *.png
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Screenshots of ${{ github.sha }}"
+          git push -f -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots

@@ -1,0 +1,14 @@
+.superpowers/
+.dart_tool/
+.packages
+build/
+*.g.dart
+android/
+windows/
+ios/
+linux/
+macos/
+web/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock

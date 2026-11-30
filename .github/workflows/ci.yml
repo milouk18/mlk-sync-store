@@ -42,11 +42,22 @@ jobs:
       - run: bash tool/bootstrap.sh
       - run: flutter pub get
       - run: if grep -q build_runner pubspec.yaml; then dart run build_runner build --delete-conflicting-outputs; fi
-      - run: flutter build apk --debug
+      # Same signing key on every run, so a new test build installs over
+      # the old one (otherwise Android refuses: "App not installed").
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-test-signing-key-v1
+      # Small release APK for 64-bit phones (~20 MB instead of ~150 MB).
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+      - run: |
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MLK-Sync-Store-test.apk
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MLK-Sync-Store-test-32bit.apk
+          ls -la *.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: mlk-sync-store-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: mlk-sync-store-apk
+          path: '*.apk'
           retention-days: 7
 
   windows:
@@ -86,7 +97,7 @@ jobs:
           path: out
       - name: Rename files
         run: |
-          mv out/mlk-sync-store-debug-apk/app-debug.apk MLK-Sync-Store-test.apk
+          mv out/mlk-sync-store-apk/*.apk .
           if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
             mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip MLK-Sync-Store-Windows.zip
           fi
@@ -99,9 +110,10 @@ jobs:
           prerelease: true
           body: |
             نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).
-            - هاتف أندرويد: MLK-Sync-Store-test.apk
+            - هاتف أندرويد: MLK-Sync-Store-test.apk (للهواتف القديمة جداً: MLK-Sync-Store-test-32bit.apk)
             - حاسوب Windows: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
           files: |
             MLK-Sync-Store-test.apk
+            MLK-Sync-Store-test-32bit.apk
             MLK-Sync-Store-Windows.zip
           fail_on_unmatched_files: false

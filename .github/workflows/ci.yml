@@ -146,6 +146,7 @@ jobs:
           ls -la screenshots/fonts
       - run: flutter test --update-goldens screenshots/
       - name: Push to the screenshots branch
+        if: always()
         run: |
           cd screenshots/shots
           git init -q -b screenshots

@@ -154,6 +154,7 @@ void main() {
 
     await tester.tap(find.text('الشراء').first);
     await settle(tester);
+    await shot(tester, '6a-purchase-empty-phone');
     await tester.tap(find.text('اختر المورد'));
     await settle(tester);
     await tester.tap(find.text('حسام').last);

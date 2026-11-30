@@ -4,6 +4,9 @@ library;
 
 import 'money.dart';
 
+/// Sell price tiers: تجزئة / Détail, نصف جملة / Demi-gros, جملة / Gros.
+enum PriceTier { retail, semiWholesale, wholesale }
+
 class SupplierPrice {
   const SupplierPrice({
     required this.supplierId,

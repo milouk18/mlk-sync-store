@@ -1,0 +1,168 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+part 'database.g.dart';
+
+const _uuid = Uuid();
+
+/// New UUID v4 for any row id (safe to merge across devices in phase 2).
+String newId() => _uuid.v4();
+
+/// Columns every synced table carries.
+mixin SyncColumns on Table {
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get deviceId => text().withDefault(const Constant('local'))();
+}
+
+class Products extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get nameAr => text()();
+  TextColumn get nameFr => text().nullable()();
+  TextColumn get unit => text().withDefault(const Constant('piece'))();
+  IntColumn get minStock => integer().withDefault(const Constant(0))();
+  RealColumn get marginPercent => real().withDefault(const Constant(20.0))();
+  BoolColumn get tracksExpiry => boolean().withDefault(const Constant(false))();
+  IntColumn get expiryAlertDays => integer().withDefault(const Constant(30))();
+  DateTimeColumn get lastPurchaseAt => dateTime().nullable()();
+  TextColumn get lastPurchaseSupplierId => text().nullable()();
+  IntColumn get lastPurchaseCostCentimes => integer().nullable()();
+  DateTimeColumn get lastSaleAt => dateTime().nullable()();
+  IntColumn get lastSalePriceCentimes => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ProductBarcodes extends Table with SyncColumns {
+  TextColumn get code => text()();
+  TextColumn get productId => text().references(Products, #id)();
+  BoolColumn get isGenerated => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {code};
+}
+
+class ProductImages extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get productId => text().references(Products, #id)();
+  TextColumn get localPath => text()();
+  IntColumn get position => integer()();
+  BoolColumn get isMain => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ProductPrices extends Table with SyncColumns {
+  TextColumn get productId => text().references(Products, #id)();
+
+  /// `PriceTier.name`: retail, semiWholesale, wholesale.
+  TextColumn get tier => text()();
+  IntColumn get priceCentimes => integer()();
+
+  @override
+  Set<Column> get primaryKey => {productId, tier};
+}
+
+class Suppliers extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get name => text()();
+  TextColumn get phone => text().nullable()();
+  TextColumn get whatsapp => text().nullable()();
+  TextColumn get viber => text().nullable()();
+  TextColumn get email => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('SupplierPriceRow')
+class SupplierPrices extends Table with SyncColumns {
+  TextColumn get productId => text().references(Products, #id)();
+  TextColumn get supplierId => text().references(Suppliers, #id)();
+  IntColumn get unitCostCentimes => integer()();
+
+  @override
+  Set<Column> get primaryKey => {productId, supplierId};
+}
+
+@DataClassName('Batch')
+class Batches extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get productId => text().references(Products, #id)();
+  DateTimeColumn get expiresOn => dateTime().nullable()();
+  TextColumn get lotNumber => text().nullable()();
+  TextColumn get purchaseLineId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Stock is never stored as a number: it is the sum of these rows.
+class StockMovements extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get productId => text().references(Products, #id)();
+  TextColumn get batchId => text().nullable().references(Batches, #id)();
+
+  /// Positive = in, negative = out.
+  IntColumn get qty => integer()();
+
+  /// purchase, sale or adjust.
+  TextColumn get kind => text()();
+  TextColumn get refId => text().nullable()();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Small key/value store (barcode sequence, language, …).
+class Settings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(
+  tables: [
+    Products,
+    ProductBarcodes,
+    ProductImages,
+    ProductPrices,
+    Suppliers,
+    SupplierPrices,
+    Batches,
+    StockMovements,
+    Settings,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase(super.executor);
+
+  /// The app's on-device database file.
+  factory AppDatabase.open() =>
+      AppDatabase(driftDatabase(name: 'mlk_sync_store'));
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+      );
+
+  Future<String?> readSetting(String key) async {
+    final row = await (select(settings)..where((s) => s.key.equals(key)))
+        .getSingleOrNull();
+    return row?.value;
+  }
+
+  Future<void> writeSetting(String key, String value) => into(settings)
+      .insertOnConflictUpdate(SettingsCompanion.insert(key: key, value: value));
+}

@@ -26,6 +26,8 @@ jobs:
       - name: Generate code
         run: if grep -q build_runner pubspec.yaml; then dart run build_runner build --delete-conflicting-outputs; fi
       - run: flutter analyze
+      - name: SQLite for database tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
       - run: flutter test
 
   android:

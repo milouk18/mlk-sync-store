@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show debugDisableShadows;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mlk_sync_store/data/database.dart';
@@ -119,6 +120,9 @@ Future<void> shot(WidgetTester tester, String name) async {
 
 void main() {
   setUpAll(loadFonts);
+  // Real shadows (tests draw them as black outlines by default).
+  setUp(() => debugDisableShadows = false);
+  tearDown(() => debugDisableShadows = true);
 
   testWidgets('sale desktop', (tester) async {
     await openApp(tester, desktop, 1);
@@ -154,7 +158,6 @@ void main() {
 
     await tester.tap(find.text('الشراء').first);
     await settle(tester);
-    await shot(tester, '6a-purchase-empty-phone');
     await tester.tap(find.text('اختر المورد'));
     await settle(tester);
     await tester.tap(find.text('حسام').last);

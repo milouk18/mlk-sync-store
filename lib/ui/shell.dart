@@ -84,19 +84,17 @@ class _AppShellState extends State<AppShell> {
     ];
     // The sale screen stays alive so an open sale survives tab changes;
     // the other screens are rebuilt (fresh data) each time they are shown.
-    final page = Stack(children: [
+    final page = Stack(fit: StackFit.expand, children: [
       Offstage(
         offstage: index != 0,
         child: TickerMode(enabled: index == 0, child: const SalePage()),
       ),
       if (index != 0)
-        Positioned.fill(
-          child: switch (index) {
-            1 => const ProductListPage(),
-            2 => const PurchasePage(),
-            _ => const SupplierPage(),
-          },
-        ),
+        switch (index) {
+          1 => const ProductListPage(),
+          2 => const PurchasePage(),
+          _ => const SupplierPage(),
+        },
     ]);
     final langButton = TextButton(
       onPressed: widget.locale.toggle,
@@ -117,10 +115,14 @@ class _AppShellState extends State<AppShell> {
               selectedIconTheme: const IconThemeData(color: Colors.white),
               unselectedIconTheme:
                   const IconThemeData(color: Brand.sidebarText),
-              selectedLabelTextStyle: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600),
-              unselectedLabelTextStyle:
-                  const TextStyle(color: Brand.sidebarText),
+              selectedLabelTextStyle: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+              unselectedLabelTextStyle: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: Brand.sidebarText),
               leading: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [

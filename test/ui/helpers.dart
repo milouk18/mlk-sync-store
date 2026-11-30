@@ -39,8 +39,8 @@ Future<void> pumpPage(WidgetTester tester, Services services, Widget child,
 
 /// Lets database futures finish, then rebuilds.
 Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 5; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+  for (var i = 0; i < 40; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
     await tester.pump();
   }
 }

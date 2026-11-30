@@ -79,10 +79,9 @@ class _AppShellState extends State<AppShell> {
       (Icons.local_shipping_outlined, t.navSuppliers),
     ];
     final page = _Placeholder(title: items[index].$2, icon: items[index].$1);
-    final langButton = TextButton.icon(
+    final langButton = TextButton(
       onPressed: widget.locale.toggle,
-      icon: const Icon(Icons.translate),
-      label: Text(t.switchLanguage),
+      child: Text(t.switchLanguage),
     );
 
     return LayoutBuilder(builder: (context, c) {
@@ -150,7 +149,10 @@ class _AppShellState extends State<AppShell> {
           title: Row(children: [
             const MlkLogo(size: 30),
             const SizedBox(width: 10),
-            Text(t.appTitle),
+            Flexible(
+              child: Text(t.appTitle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
           ]),
           actions: [langButton],
         ),

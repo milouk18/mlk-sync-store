@@ -142,9 +142,10 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 - Consumes: `CatalogService`, `AppDatabase`, `bestPurchaseOffer`.
 - Produces: `PurchaseService(AppDatabase db)` with
   - `Future<String> recordPurchase({required String supplierId, required List<PurchaseLineInput> lines, DateTime? at})` — one transaction: insert purchase + lines, `+qty` stock movements, upsert supplier price to the line cost, set product `lastPurchaseAt/SupplierId/CostCentimes`.
+  - `PurchaseProfitPreview previewProfit(List<PurchaseLineInput> lines, {PriceTier tier = PriceTier.retail})` (async, reads current tier prices): per line `unitProfitCentimes = tierPrice − unitCost`, `marginPercent`, `lineProfitCentimes = unitProfit × qty`, `belowCost` flag; totals `expectedProfitCentimes`, `expectedMarginPercent`.
   - `Future<Map<String, List<ProposedOrderLine>>> proposeOrder(List<({String productId, int qty})> items)` — groups items by `bestPurchaseOffer` supplierId; items with no supplier go under key `''`.
 
-- [ ] **Step 1: Failing tests:** purchase 20 × زيت from حسام at 12500 → stock 20, حسام's price becomes 12500, `lastPurchaseSupplierId` = حسام; `proposeOrder` for زيت + a product without suppliers → keys `{ayoubId, ''}`; qty ≤ 0 throws `ArgumentError`.
+- [ ] **Step 1: Failing tests:** purchase 20 × زيت from حسام at 12500 → stock 20, حسام's price becomes 12500, `lastPurchaseSupplierId` = حسام; `proposeOrder` for زيت + a product without suppliers → keys `{ayoubId, ''}`; qty ≤ 0 throws `ArgumentError`; `previewProfit` for 20 × زيت at cost 12000 with retail 18000 → line profit 120000, unit margin 50%, total expected 120000; a line whose retail 11000 < cost 12000 → `belowCost == true` and negative profit.
 - [ ] **Step 2–5:** fail on CI → implement → green → commit `feat(purchases): purchase invoices update supplier prices and stock`.
 
 ### Task 5: Sales with payments and loss protection

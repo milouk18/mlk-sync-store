@@ -112,7 +112,7 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 
 **Interfaces:**
 - Produces (Drift tables, all ids are UUID v4 `String`, every row has `createdAt`, `updatedAt`, `deviceId` for phase 2 sync):
-  - `products(id, nameAr, nameFr?, unit, minStock, marginPercent default 20, lastPurchaseAt?, lastPurchaseSupplierId?, lastPurchaseCostCentimes?, lastSaleAt?, lastSalePriceCentimes?)`
+  - `products(id, nameAr, nameFr?, unit, imagePath? (local file, compressed JPEG ≤ 800px, ~100 KB), minStock, marginPercent default 20, lastPurchaseAt?, lastPurchaseSupplierId?, lastPurchaseCostCentimes?, lastSaleAt?, lastSalePriceCentimes?)`
   - `product_barcodes(productId, code UNIQUE)`
   - `product_prices(productId, tier in {retail, semiWholesale, wholesale}, priceCentimes)`
   - `suppliers(id, name, phone?, whatsapp?, viber?, email?)`
@@ -187,6 +187,7 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 
 **Interfaces:**
 - Consumes: `CatalogService`, `PurchaseService`, `SaleService`, `formatDzd`.
+- `ProductImagePicker` (image_picker): camera or gallery on Android, file picker on Windows; compresses to ≤ 800px JPEG and stores in app documents dir; image shown on product card, sale lines and search results (placeholder icon when none).
 - `BarcodeInput`: on Windows a focused text field (USB scanner types + Enter); on Android adds a camera button (mobile_scanner, torch toggle).
 
 - [ ] **Step 1:** Failing widget tests: product detail for the spec example shows `أفضل سعر: أيوب 120 دج` (ar) and suggested `180 دج`, supplier with no price shows `—`; sale page: scanning a known barcode adds a line at the retail tier price; choosing «بطاقة/Carte» shows the optional reference field; a below-cost line shows a warning and the confirm button asks for override (only if user has permission flag `allowBelowCost`, default true in phase 1).

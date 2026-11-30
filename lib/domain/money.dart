@@ -42,3 +42,17 @@ String formatDzd(int centimes, String locale) {
   final symbol = locale.startsWith('ar') ? 'دج' : 'DA';
   return '$amount $symbol';
 }
+
+/// Reads an amount typed in dinars ("180", "180,5", "1 200") as centimes.
+/// Returns null for empty or invalid input and for negative amounts.
+int? parseDzd(String input) {
+  final s = input
+      .trim()
+      .replaceAll(' ', '')
+      .replaceAll(thousandsSeparator, '')
+      .replaceAll(',', '.');
+  if (s.isEmpty) return null;
+  final v = double.tryParse(s);
+  if (v == null || v < 0) return null;
+  return (v * 100).round();
+}

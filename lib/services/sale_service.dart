@@ -93,6 +93,9 @@ class SaleService {
     return id;
   }
 
+  Future<List<Customer>> customers() =>
+      (db.select(db.customers)..orderBy([(c) => OrderingTerm.asc(c.name)])).get();
+
   /// Actual cost used for loss protection and profit: last purchase cost,
   /// falling back to the highest known supplier cost. Null when unknown.
   Future<int?> _actualCost(Product p) async {

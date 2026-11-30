@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'locale_controller.dart';
+import 'products/product_list_page.dart';
+import 'purchases/purchase_page.dart';
+import 'sales/sale_page.dart';
+import 'suppliers/supplier_page.dart';
 import 'theme.dart';
 
 /// App logo: a storefront wrapped by the two sync arrows.
@@ -78,7 +82,22 @@ class _AppShellState extends State<AppShell> {
       (Icons.receipt_long_outlined, t.navPurchases),
       (Icons.local_shipping_outlined, t.navSuppliers),
     ];
-    final page = _Placeholder(title: items[index].$2, icon: items[index].$1);
+    // The sale screen stays alive so an open sale survives tab changes;
+    // the other screens are rebuilt (fresh data) each time they are shown.
+    final page = Stack(children: [
+      Offstage(
+        offstage: index != 0,
+        child: TickerMode(enabled: index == 0, child: const SalePage()),
+      ),
+      if (index != 0)
+        Positioned.fill(
+          child: switch (index) {
+            1 => const ProductListPage(),
+            2 => const PurchasePage(),
+            _ => const SupplierPage(),
+          },
+        ),
+    ]);
     final langButton = TextButton(
       onPressed: widget.locale.toggle,
       child: Text(t.switchLanguage),
@@ -167,23 +186,5 @@ class _AppShellState extends State<AppShell> {
         ),
       );
     });
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.title, required this.icon});
-  final String title;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 56, color: Brand.muted),
-        const SizedBox(height: 12),
-        Text(t.comingSoon, style: const TextStyle(color: Brand.muted)),
-      ]),
-    );
   }
 }

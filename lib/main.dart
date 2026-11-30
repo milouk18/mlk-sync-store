@@ -1,9 +1,11 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/database.dart';
 import 'l10n/app_localizations.dart';
 import 'ui/locale_controller.dart';
+import 'ui/services_scope.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
@@ -11,14 +13,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = AppDatabase.open();
   final locale = await LocaleController.load(db);
-  runApp(MlkSyncStoreApp(locale: locale));
+  runApp(MlkSyncStoreApp(locale: locale, services: Services(db)));
 }
 
 class MlkSyncStoreApp extends StatefulWidget {
-  const MlkSyncStoreApp({super.key, this.locale});
+  const MlkSyncStoreApp({super.key, this.locale, this.services});
 
   /// Null in tests: Arabic, not saved.
   final LocaleController? locale;
+
+  /// Null in tests: an empty in-memory database.
+  final Services? services;
 
   @override
   State<MlkSyncStoreApp> createState() => _MlkSyncStoreAppState();
@@ -26,12 +31,16 @@ class MlkSyncStoreApp extends StatefulWidget {
 
 class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
   late final LocaleController locale = widget.locale ?? LocaleController();
+  late final Services services =
+      widget.services ?? Services(AppDatabase(NativeDatabase.memory()));
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Locale>(
       valueListenable: locale,
-      builder: (context, current, _) => MaterialApp(
+      builder: (context, current, _) => ServicesScope(
+        services: services,
+        child: MaterialApp(
         title: 'MLK Sync Store',
         debugShowCheckedModeBanner: false,
         locale: current,
@@ -46,6 +55,7 @@ class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
         darkTheme: buildTheme(Brightness.dark),
         themeMode: ThemeMode.light,
         home: AppShell(locale: locale),
+        ),
       ),
     );
   }

@@ -77,6 +77,16 @@ class ProductView {
   /// Most expensive known cost, used as the safe basis for selling.
   SupplierPrice? get highest => highestCost(supplierPrices);
 
+  /// Real cost used for loss checks: last purchase cost, else highest cost.
+  int? get actualCostCentimes =>
+      product.lastPurchaseCostCentimes ?? highest?.unitCostCentimes;
+
+  /// Display name in the user's language (Arabic when no French name).
+  String nameFor(String languageCode) =>
+      languageCode == 'fr' && (product.nameFr ?? '').isNotEmpty
+          ? product.nameFr!
+          : product.nameAr;
+
   int? get suggestedSellCentimes =>
       suggestedSellPrice(supplierPrices, marginPercent: product.marginPercent);
 
@@ -184,6 +194,25 @@ class CatalogService {
     );
   }
 
+  /// Products whose name contains [query] or whose barcode starts with it.
+  Future<List<ProductView>> searchProducts(String query, {int limit = 100}) async {
+    final q = query.trim();
+    final ids = <String>{};
+    final byName = db.select(db.products)
+      ..where((p) => p.nameAr.like('%$q%') | p.nameFr.like('%$q%'))
+      ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
+      ..limit(limit);
+    ids.addAll((await byName.get()).map((p) => p.id));
+    if (q.isNotEmpty) {
+      final codes = await (db.select(db.productBarcodes)
+            ..where((b) => b.code.like('$q%'))
+            ..limit(limit))
+          .get();
+      ids.addAll(codes.map((b) => b.productId));
+    }
+    return [for (final id in ids.take(limit)) await productView(id)];
+  }
+
   Future<ProductView?> findByBarcode(String code) async {
     final row = await (db.select(db.productBarcodes)
           ..where((b) => b.code.equals(code.trim())))
@@ -242,6 +271,9 @@ class CatalogService {
         ));
     return id;
   }
+
+  Future<List<Supplier>> suppliers() =>
+      (db.select(db.suppliers)..orderBy([(s) => OrderingTerm.asc(s.name)])).get();
 
   /// Creates or replaces this supplier's price for the product.
   Future<void> setSupplierPrice(

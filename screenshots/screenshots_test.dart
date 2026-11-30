@@ -86,10 +86,12 @@ Future<Services> seed() async {
 }
 
 Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
+  // Each database call needs a real async step, and a screen can make
+  // dozens of them in a row: give it plenty of rounds.
+  for (var i = 0; i < 80; i++) {
     await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)));
-    await tester.pump(const Duration(milliseconds: 300));
+        () => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester.pump(const Duration(milliseconds: 50));
   }
 }
 

@@ -112,8 +112,9 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
 
 **Interfaces:**
 - Produces (Drift tables, all ids are UUID v4 `String`, every row has `createdAt`, `updatedAt`, `deviceId` for phase 2 sync):
-  - `products(id, nameAr, nameFr?, unit, imagePath? (local file, compressed JPEG ≤ 800px, ~100 KB), minStock, marginPercent default 20, lastPurchaseAt?, lastPurchaseSupplierId?, lastPurchaseCostCentimes?, lastSaleAt?, lastSalePriceCentimes?)`
-  - `product_barcodes(productId, code UNIQUE)`
+  - `products(id, nameAr, nameFr?, unit, minStock, marginPercent default 20, lastPurchaseAt?, lastPurchaseSupplierId?, lastPurchaseCostCentimes?, lastSaleAt?, lastSalePriceCentimes?)`
+  - `product_barcodes(productId, code UNIQUE, generated bool)`
+  - `product_images(id, productId, localPath, position, isMain)` — max 6 per product; images compressed JPEG ≤ 800px (~100 KB)
   - `product_prices(productId, tier in {retail, semiWholesale, wholesale}, priceCentimes)`
   - `suppliers(id, name, phone?, whatsapp?, viber?, email?)`
   - `supplier_prices(productId, supplierId, unitCostCentimes, updatedAt)` unique (productId, supplierId)
@@ -125,8 +126,11 @@ expect(formatDzd(18000, 'ar'), '180 دج'); expect(formatDzd(18000, 'fr'), '180 
   - `Future<List<SupplierPrice>> supplierPrices(String productId)`
   - `Future<ProductView> productView(String productId)` — includes tiers, supplier prices, `best` (bestPurchaseOffer), `suggestedSellCentimes`, last purchase/sale fields, `stock` (sum of movements).
   - `Future<ProductView?> findByBarcode(String code)`
+  - `Future<String> generateBarcode(String productId)` — uses `nextInternalEan13` from `lib/domain/barcode.dart`, retries on collision, stores with `generated: true`.
+  - `Future<void> addImage(String productId, String localPath)` (throws `TooManyImagesException` past 6), `setMainImage`, `reorderImages`, `removeImage`.
 
-- [ ] **Step 1: Failing tests:** save product with 3 supplier prices → `productView` has `best.supplierName == 'أيوب'`, `suggestedSellCentimes == 18000`, `stock == 0`; saving a second product with an existing barcode throws `DuplicateBarcodeException`; `setSupplierPrice` twice for same pair keeps one row with the new cost.
+- [ ] **Step 0: Failing domain test** `test/domain/barcode_test.dart`: `ean13CheckDigit('200000000001') == 5` (EAN-13 weights 1/3), `nextInternalEan13(seq: 1)` starts with `'2'`, is 13 digits and `isValidEan13` is true; `isValidEan13('6130000012345')` validates real codes. Implement `int ean13CheckDigit(String twelveDigits)`, `bool isValidEan13(String code)`, `String nextInternalEan13({required int seq})` in `lib/domain/barcode.dart`.
+- [ ] **Step 1: Failing tests:** `generateBarcode` on a product without barcode returns a valid 13-digit code starting with `2` and `findByBarcode` finds it; adding a 7th image throws `TooManyImagesException`; save product with 3 supplier prices → `productView` has `best.supplierName == 'أيوب'`, `suggestedSellCentimes == 18000`, `stock == 0`; saving a second product with an existing barcode throws `DuplicateBarcodeException`; `setSupplierPrice` twice for same pair keeps one row with the new cost.
 - [ ] **Step 2:** Push; CI fails.
 - [ ] **Step 3:** Implement tables + service (build_runner generates `database.g.dart` in CI; commit the generated file is NOT required — CI generates it).
 - [ ] **Step 4:** Push; CI green.

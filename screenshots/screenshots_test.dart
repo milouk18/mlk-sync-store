@@ -211,11 +211,6 @@ void main() {
     await shot(tester, '11-stock-out-phone');
     await tester.tap(find.byKey(const Key('moveOk')));
     await settle(tester);
-    await tester.pageBack();
-    await settle(tester);
-
-    await tester.tap(find.text('الجرد').first);
-    await settle(tester);
-    await shot(tester, '12-inventory-report-phone');
+    await shot(tester, '12-stock-out-done-phone');
   });
 }

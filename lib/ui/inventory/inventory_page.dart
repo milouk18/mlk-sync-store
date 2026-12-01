@@ -405,6 +405,7 @@ class _CountTabState extends State<_CountTab> with _Follows<_CountTab> {
             trailing: Text(
               '${l.difference > 0 ? '+' : ''}${l.difference}',
               key: Key('diff_${l.line.productId}'),
+              textDirection: TextDirection.ltr, // −1, not «1-», in Arabic
               style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
@@ -482,7 +483,7 @@ class _HistoryTabState extends State<_HistoryTab> with _Follows<_HistoryTab> {
                 subtitle: Text(
                     '${t['theoretical']}: ${l.line.theoreticalQty} • ${t['counted']}: ${l.line.countedQty}'),
                 trailing: Text(
-                    '${t['adjustment']}: ${l.line.adjustmentQty ?? l.difference}',
+                    '${t['adjustment']}: \u2066${l.line.adjustmentQty ?? l.difference}\u2069',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
           ]),

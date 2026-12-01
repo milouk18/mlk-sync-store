@@ -221,7 +221,7 @@ void main() {
     await tester.tap(find.text('كريم بوزيد'));
     await settle(tester);
     await shot(tester, '10-customer-statement-desktop');
-    await tester.binding.handlePopRoute();
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await settle(tester);
     await tester.tap(find.text('الصندوق والمصاريف').first);
     await settle(tester);
@@ -244,10 +244,10 @@ void main() {
         await tester.tap(find.text('كريم بوزيد'));
         await settle(tester);
         await shot(tester, '15-customer-statement-phone');
-        await tester.binding.handlePopRoute();
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
         await settle(tester);
       }
-      await tester.binding.handlePopRoute();
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await settle(tester);
     }
   });

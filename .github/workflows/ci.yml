@@ -222,7 +222,9 @@ jobs:
   # `screenshots` branch so they can be viewed or shared.
   screenshots:
     needs: test
-    if: github.ref == 'refs/heads/feat/phase1-foundation'
+    if: >-
+      github.ref == 'refs/heads/feat/phase1-foundation' ||
+      (github.ref == 'refs/heads/feat/pro-v1-complete' && contains(github.event.head_commit.message, '[shots]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -246,10 +248,12 @@ jobs:
           ls -la screenshots/fonts
       - run: flutter test --update-goldens screenshots/
       - name: Push to the screenshots branch
+        env:
+          SHOTS_BRANCH: ${{ github.ref == 'refs/heads/feat/pro-v1-complete' && 'screenshots-pro-v1' || 'screenshots' }}
         if: always()
         run: |
           cd screenshots/shots
-          git init -q -b screenshots
+          git init -q -b "$SHOTS_BRANCH"
           git add *.png
           git -c user.name=ci -c user.email=ci@localhost commit -qm "Screenshots of ${{ github.sha }}"
-          git push -f -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots
+          git push -f -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$SHOTS_BRANCH"

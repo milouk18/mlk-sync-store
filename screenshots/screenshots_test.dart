@@ -13,6 +13,7 @@ import 'package:mlk_sync_store/domain/payment.dart';
 import 'package:mlk_sync_store/domain/pricing.dart';
 import 'package:mlk_sync_store/main.dart';
 import 'package:mlk_sync_store/services/catalog_service.dart';
+import 'package:mlk_sync_store/services/cash_service.dart';
 import 'package:mlk_sync_store/services/purchase_service.dart';
 import 'package:mlk_sync_store/services/sale_service.dart';
 import 'package:mlk_sync_store/ui/services_scope.dart';
@@ -86,6 +87,37 @@ Future<Services> seed() async {
   return s;
 }
 
+/// Customers with debts, payments, a drawer and expenses (Pro v1 phase 1).
+Future<void> seedPro(Services s) async {
+  final products = await s.db.select(s.db.products).get();
+  String id(String name) => products.firstWhere((p) => p.nameAr == name).id;
+  final oil = id('زيت مائدة 5 لتر'), sugar = id('سكر 1 كغ'), coffee = id('قهوة 250 غ');
+  final now = DateTime.now();
+  await s.cash.open(500000, at: now.subtract(const Duration(hours: 3)));
+  final karim = await s.customers.addCustomer(name: 'كريم بوزيد', phone: '0555 12 34 56');
+  final samir = await s.customers.addCustomer(name: 'سمير حداد', phone: '0661 98 76 54');
+  await s.customers.addCustomer(name: 'نادية', phone: '0770 11 22 33');
+  await s.sales.recordSale(
+      lines: [SaleLineInput(oil, 2, 18000), SaleLineInput(coffee, 1, 23000)],
+      payment: Payment.debt(59000, customerId: karim),
+      allowBelowCost: false,
+      at: now.subtract(const Duration(days: 5)));
+  await s.customers.recordPayment(karim, 20000, note: 'نقدًا', at: now.subtract(const Duration(days: 2)));
+  await s.sales.recordSale(
+      lines: [SaleLineInput(sugar, 5, 11000)],
+      payment: Payment.debt(55000, customerId: samir),
+      allowBelowCost: false,
+      at: now.subtract(const Duration(hours: 2)));
+  await s.sales.recordSale(
+      lines: [SaleLineInput(sugar, 3, 11000), SaleLineInput(coffee, 2, 23000)],
+      payment: Payment.cash(79000),
+      allowBelowCost: false,
+      at: now.subtract(const Duration(hours: 1)));
+  await s.cash.addEntry(kind: CashService.expense, category: 'كهرباء', amountCentimes: 250000);
+  await s.cash.addEntry(kind: CashService.expense, category: 'نقل', amountCentimes: 30000);
+  await s.cash.addEntry(kind: CashService.income, category: 'شحن رصيد', amountCentimes: 15000);
+}
+
 Future<void> settle(WidgetTester tester) async {
   // Each database call needs a real async step, and a screen can make
   // dozens of them in a row: give it plenty of rounds.
@@ -96,12 +128,15 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
-Future<Services> openApp(WidgetTester tester, Size size, double ratio) async {
+Future<Services> openApp(WidgetTester tester, Size size, double ratio, {bool pro = false}) async {
   tester.view.physicalSize = size * ratio;
   tester.view.devicePixelRatio = ratio;
   addTearDown(tester.view.reset);
   late Services s;
-  await tester.runAsync(() async => s = await seed());
+  await tester.runAsync(() async {
+    s = await seed();
+    if (pro) await seedPro(s);
+  });
   await tester.pumpWidget(MlkSyncStoreApp(services: s, fontFamily: font));
   await settle(tester);
   return s;
@@ -173,5 +208,47 @@ void main() {
     await tester.tap(find.text('الموردون').first);
     await settle(tester);
     await shot(tester, '7-suppliers-phone');
+  });
+
+  testWidgets('pro v1 desktop', (tester) async {
+    await openApp(tester, desktop, 1, pro: true);
+    await tester.tap(find.text('لوحة القيادة').first);
+    await settle(tester);
+    await shot(tester, '8-dashboard-desktop');
+    await tester.tap(find.text('الزبائن والديون').first);
+    await settle(tester);
+    await shot(tester, '9-customers-desktop');
+    await tester.tap(find.text('كريم بوزيد'));
+    await settle(tester);
+    await shot(tester, '10-customer-statement-desktop');
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.text('الصندوق والمصاريف').first);
+    await settle(tester);
+    await shot(tester, '11-cash-desktop');
+  });
+
+  testWidgets('pro v1 phone', (tester) async {
+    await openApp(tester, phone, 2, pro: true);
+    for (final (menu, name) in [
+      ('menuDashboard', '12-dashboard-phone'),
+      ('menuCustomers', '13-customers-phone'),
+      ('menuCash', '14-cash-phone'),
+    ]) {
+      await tester.tap(find.byKey(const Key('moreMenu')));
+      await settle(tester);
+      await tester.tap(find.byKey(Key(menu)));
+      await settle(tester);
+      await shot(tester, name);
+      if (menu == 'menuCustomers') {
+        await tester.tap(find.text('كريم بوزيد'));
+        await settle(tester);
+        await shot(tester, '15-customer-statement-phone');
+        await tester.pageBack();
+        await settle(tester);
+      }
+      await tester.pageBack();
+      await settle(tester);
+    }
   });
 }

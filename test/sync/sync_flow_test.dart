@@ -306,4 +306,28 @@ void main() {
     expect(await db.select(db.syncOutbox).get(), isEmpty);
     expect(await db.select(db.pairedDevices).get(), isEmpty);
   });
+
+  test('database of version 2 gets archive, counts and the change queue, data kept',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('mlk_mig3');
+    addTearDown(() => dir.delete(recursive: true));
+    final f = File('${dir.path}/v2.sqlite');
+    var db = AppDatabase(NativeDatabase(f));
+    final p = await CatalogService(db).saveProduct(const ProductInput(nameAr: 'قديم'));
+    await db.customStatement('DROP TABLE stock_counts');
+    await db.customStatement('DROP TABLE sync_ops');
+    await db.customStatement('DROP TABLE applied_ops');
+    await db.customStatement('ALTER TABLE products DROP COLUMN archived');
+    await db.customStatement('PRAGMA user_version = 2');
+    await db.close();
+
+    db = AppDatabase(NativeDatabase(f));
+    addTearDown(db.close);
+    final v = await CatalogService(db).productView(p);
+    expect(v.product.nameAr, 'قديم');
+    expect(v.product.archived, isFalse);
+    expect(await db.select(db.stockCounts).get(), isEmpty);
+    expect(await db.select(db.syncOps).get(), isEmpty);
+    expect(await db.select(db.appliedOps).get(), isEmpty);
+  });
 }

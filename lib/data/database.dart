@@ -323,17 +323,30 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(pairedDevices);
           }
           // v3: archive, physical inventory, product/stock changes from phones.
+          // Each step checks first, so a half-upgraded file is fixed too.
           if (from < 3) {
-            await m.addColumn(products, products.archived);
-            await m.createTable(stockCounts);
-            await m.createTable(syncOps);
-            await m.createTable(appliedOps);
+            if (!await _hasColumn('products', 'archived')) {
+              await m.addColumn(products, products.archived);
+            }
+            for (final t in <TableInfo>[stockCounts, syncOps, appliedOps]) {
+              if (!await _hasTable(t.actualTableName)) await m.createTable(t);
+            }
           }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },
       );
+
+  Future<bool> _hasTable(String name) async => (await customSelect(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+          variables: [Variable.withString(name)])
+      .get())
+      .isNotEmpty;
+
+  Future<bool> _hasColumn(String table, String column) async =>
+      (await customSelect('PRAGMA table_info("$table")').get())
+          .any((r) => r.read<String>('name') == column);
 
   Future<String?> readSetting(String key) async {
     final row = await (select(settings)..where((s) => s.key.equals(key)))

@@ -83,6 +83,7 @@ void main() {
     expect(find.byKey(const Key('stockReport')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('countTab')));
+    await tester.pump(const Duration(milliseconds: 600)); // tab animation
     await settle(tester);
     await tester.tap(find.byKey(const Key('startCount')));
     await settle(tester);
@@ -106,6 +107,7 @@ void main() {
     expect(find.byKey(const Key('startCount')), findsOneWidget, reason: 'count closed');
 
     await tester.tap(find.byKey(const Key('historyTab')));
+    await tester.pump(const Duration(milliseconds: 600));
     await settle(tester);
     expect(find.text('معتمد'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

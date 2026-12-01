@@ -354,7 +354,10 @@ class AppDatabase extends _$AppDatabase {
           }
           // v3: archive, phone changes queue, physical counts.
           if (from < 3) {
-            await m.addColumn(products, products.archived);
+            final cols = await customSelect("SELECT name FROM pragma_table_info('products')")
+                .map((r) => r.read<String>('name'))
+                .get();
+            if (!cols.contains('archived')) await m.addColumn(products, products.archived);
             await m.createTable(syncOps);
             await m.createTable(appliedOps);
             await m.createTable(inventoryCounts);

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,5 +120,28 @@ void main() {
     expect(history.single.status, 'committed');
     expect((await inv.countLines(c)).firstWhere((l) => l.line.productId == id).line.adjustmentQty,
         -3);
+  });
+
+  test('database of the previous version (2) keeps its data and gets archive and counts',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('mlk_mig3');
+    addTearDown(() => dir.delete(recursive: true));
+    final f = File('${dir.path}/v2.sqlite');
+    var old = AppDatabase(NativeDatabase(f));
+    final p = await CatalogService(old).saveProduct(const ProductInput(nameAr: 'قديم'));
+    for (final t in ['sync_ops', 'applied_ops', 'inventory_count_lines', 'inventory_counts']) {
+      await old.customStatement('DROP TABLE $t');
+    }
+    await old.customStatement('ALTER TABLE products DROP COLUMN archived');
+    await old.customStatement('PRAGMA user_version = 2');
+    await old.close();
+
+    old = AppDatabase(NativeDatabase(f));
+    addTearDown(old.close);
+    final v = await CatalogService(old).productView(p);
+    expect(v.product.nameAr, 'قديم');
+    expect(v.product.archived, isFalse);
+    expect(await old.select(old.syncOps).get(), isEmpty);
+    expect(await InventoryService(old).startCount(), isNotEmpty);
   });
 }

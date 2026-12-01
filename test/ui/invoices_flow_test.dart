@@ -78,6 +78,8 @@ void main() {
     await pumpPage(tester, phone, const InvoicesPage(), size: const Size(412, 900));
     expect(find.text('تمت المزامنة'), findsOneWidget);
     expect(find.text('بانتظار المزامنة'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
 
     await pumpPage(tester, hub, const InvoicesPage(), size: const Size(1280, 800));
     expect(find.byType(ListTile), findsOneWidget);

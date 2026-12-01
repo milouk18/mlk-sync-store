@@ -24,8 +24,9 @@ class _InvoicesPageState extends State<InvoicesPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_stream == null) {
-      _invoices = InvoiceService(ServicesScope.of(context).db);
+    final db = ServicesScope.of(context).db;
+    if (_stream == null || !identical(_invoices.db, db)) {
+      _invoices = InvoiceService(db);
       _stream = _invoices.watchRecent();
     }
   }

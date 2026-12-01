@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'appearance.dart';
 import 'cash/cash_page.dart';
 import 'customers/customers_page.dart';
 import 'dashboard/dashboard_page.dart';
@@ -11,6 +12,7 @@ import 'purchases/purchase_page.dart';
 import 'sales/invoices_page.dart';
 import 'sales/sale_page.dart';
 import 'services_scope.dart';
+import 'settings/settings_page.dart';
 import 'suppliers/supplier_page.dart';
 import 'sync/link_hub_page.dart';
 import 'sync/link_phone_page.dart';
@@ -71,8 +73,11 @@ class _LogoPainter extends CustomPainter {
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.locale});
+  const AppShell({super.key, required this.locale, this.appearance});
   final LocaleController locale;
+
+  /// The app's look (null in some tests: the default one).
+  final AppearanceController? appearance;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -81,10 +86,13 @@ class AppShell extends StatefulWidget {
 /// Stable key of each place in the app. The highlighted tab and the page
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
-enum Dest { sale, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link }
+enum Dest { sale, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link, settings }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
+  late final AppearanceController appearance = widget.appearance ?? AppearanceController();
+
+  Widget get _settings => SettingsPage(appearance: appearance, locale: widget.locale);
 
   /// Keeps the sale screen (and its open cart) when the layout switches
   /// between side rail and bottom bar.
@@ -141,6 +149,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       (Dest.invoices, Icons.history, t['navInvoices']),
       if (hub != null) (Dest.link, Icons.phonelink_ring, t['navLinkHub']),
       if (client != null) (Dest.link, Icons.phonelink, t['navLinkPhone']),
+      (Dest.settings, Icons.settings_outlined, t['navSettings']),
     ];
     // A linked phone sells; purchases are entered on the shop computer so
     // the stock stays right on both.
@@ -175,6 +184,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             Dest.suppliers => const SupplierPage(),
             Dest.invoices => const InvoicesPage(),
             Dest.link => hub != null ? const LinkHubPage() : const LinkPhonePage(),
+            Dest.settings => _settings,
             Dest.sale => const SizedBox.shrink(),
           },
       ]);
@@ -192,14 +202,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? all
           : all
               .where((i) =>
-                  !const [Dest.inventory, Dest.dashboard, Dest.customers, Dest.cash].contains(i.$1) &&
+                  !const [Dest.inventory, Dest.dashboard, Dest.customers, Dest.cash, Dest.settings]
+                      .contains(i.$1) &&
                   (client == null || i.$1 != Dest.link))
               .toList();
       // The current place is not in this layout (the link screen when the
       // window gets narrow): show «البيع» and highlight it, and stay there.
       if (!items.any((i) => i.$1 == current)) current = Dest.sale;
       final index = items.indexWhere((i) => i.$1 == current);
-      final page = pageFor(current);
+      // The chosen background (Settings → Appearance) behind every screen.
+      final page = ValueListenableBuilder<Appearance>(
+        valueListenable: appearance,
+        builder: (context, look, child) => AppBackground(appearance: look, child: child!),
+        child: pageFor(current),
+      );
       void go(int i) => setState(() => current = items[i].$1);
       if (wide) {
         return Scaffold(
@@ -303,6 +319,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     _openPage(t['navCustomers'], const CustomersPage());
                   case Dest.cash:
                     _openPage(t['navCash'], const CashPage());
+                  case Dest.settings:
+                    _openPage(t['navSettings'], _settings);
                   default:
                 }
               },
@@ -323,6 +341,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: ListTile(
                         leading: const Icon(Icons.account_balance_wallet_outlined),
                         title: Text(t['navCash']))),
+                PopupMenuItem(
+                    key: const Key('menuSettings'),
+                    value: Dest.settings,
+                    child: ListTile(
+                        leading: const Icon(Icons.settings_outlined), title: Text(t['navSettings']))),
               ],
             ),
             langButton,

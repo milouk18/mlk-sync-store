@@ -146,7 +146,7 @@ class _PurchasePageState extends State<PurchasePage> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: Brand.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Brand.border)),
               child: DropdownButton<String>(
@@ -179,15 +179,15 @@ class _PurchasePageState extends State<PurchasePage> {
       ),
       Container(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: Brand.surface,
           border: Border(top: BorderSide(color: Brand.border)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(
                 child: Text(t['total'],
-                    style: const TextStyle(color: Brand.muted))),
+                    style: TextStyle(color: Brand.muted))),
             Text(context.dzd(total),
                 style: const TextStyle(fontWeight: FontWeight.w700)),
           ]),
@@ -195,7 +195,7 @@ class _PurchasePageState extends State<PurchasePage> {
           Row(children: [
             Expanded(
                 child: Text(t['expectedProfit'],
-                    style: const TextStyle(color: Brand.muted))),
+                    style: TextStyle(color: Brand.muted))),
             Text(
               pricedCost == 0
                   ? '—'
@@ -294,7 +294,7 @@ class _PurchasePageState extends State<PurchasePage> {
               '${t['profit']}: ${context.dzd(retail - cost)} • '
               '${((retail - cost) * 100 / cost).toStringAsFixed(0)}% • '
               '${context.dzd((retail - cost) * l.q)}',
-              style: const TextStyle(color: Brand.primary, fontSize: 13),
+              style: TextStyle(color: Brand.primary, fontSize: 13),
             ),
         ]),
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
 import '../services/cash_service.dart';
+import '../services/backup_service.dart';
 import '../services/catalog_service.dart';
 import '../services/customer_service.dart';
 import '../services/inventory_service.dart';
@@ -34,6 +35,7 @@ class Services {
   }
 
   final AppDatabase db;
+  late final BackupService backup = BackupService(db);
   late final CatalogService catalog;
   final PurchaseService purchases;
   late final SaleService sales;

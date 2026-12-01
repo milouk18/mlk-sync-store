@@ -448,8 +448,11 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() =>
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
+  /// Version of the database layout of this release.
+  static const currentSchema = 7;
+
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => currentSchema;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(

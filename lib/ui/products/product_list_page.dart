@@ -82,11 +82,11 @@ class _ProductListPageState extends State<ProductListPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(children: [
-              const Icon(Icons.sync, size: 18, color: Brand.muted),
+              Icon(Icons.sync, size: 18, color: Brand.muted),
               const SizedBox(width: 6),
               Expanded(
                   child: Text(t['changesSentToComputer'],
-                      style: const TextStyle(color: Brand.muted))),
+                      style: TextStyle(color: Brand.muted))),
             ]),
           ),
         Padding(
@@ -145,7 +145,7 @@ class _ProductListPageState extends State<ProductListPage> {
               : items.isEmpty
                   ? Center(
                       child: Text(t['noProducts'],
-                          style: const TextStyle(color: Brand.muted)))
+                          style: TextStyle(color: Brand.muted)))
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
                       itemCount: items.length,

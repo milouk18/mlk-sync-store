@@ -231,7 +231,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     Widget box(Widget child, {Color? color}) => Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: color ?? Colors.white,
+            color: color ?? Brand.surface,
             borderRadius: BorderRadius.circular(14),
             border: color == null ? Border.all(color: Brand.border) : null,
           ),
@@ -285,9 +285,9 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Wrap(spacing: 16, runSpacing: 8, children: [
           Text('${t['barcode']}: ${v.barcodes.isEmpty ? '—' : v.barcodes.join('، ')}',
-              style: const TextStyle(color: Brand.muted)),
+              style: TextStyle(color: Brand.muted)),
           Text('${t['stock']}: ${v.stock}',
-              style: const TextStyle(
+              style: TextStyle(
                   fontWeight: FontWeight.w700, color: Brand.primary)),
           if (v.product.archived)
             Text(t['archivedLabel'], style: const TextStyle(color: Brand.danger)),
@@ -298,7 +298,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
             child: Text([
               if ((v.product.reference ?? '').isNotEmpty) '${t['reference']}: ${v.product.reference}',
               if ((v.product.category ?? '').isNotEmpty) '${t['category']}: ${v.product.category}',
-            ].join('  ·  '), style: const TextStyle(color: Brand.muted)),
+            ].join('  ·  '), style: TextStyle(color: Brand.muted)),
           ),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -389,7 +389,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(tierLabel(t, tier),
-                      style: const TextStyle(color: Brand.muted)),
+                      style: TextStyle(color: Brand.muted)),
                   const SizedBox(height: 4),
                   Text(
                       v.tierPrices[tier] == null
@@ -465,7 +465,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(t['noSuppliers'],
-                style: const TextStyle(color: Brand.muted)),
+                style: TextStyle(color: Brand.muted)),
           ),
         for (final s in suppliers)
           ListTile(
@@ -510,7 +510,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
   }
 
   Widget _kv(String k, String v) => Row(children: [
-        Expanded(child: Text(k, style: const TextStyle(color: Brand.muted))),
+        Expanded(child: Text(k, style: TextStyle(color: Brand.muted))),
         Text(v, style: const TextStyle(fontWeight: FontWeight.w600)),
       ]);
 }

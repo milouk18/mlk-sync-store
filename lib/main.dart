@@ -9,6 +9,8 @@ import 'data/database.dart';
 import 'l10n/app_localizations.dart';
 import 'sync/sync_client.dart';
 import 'sync/sync_server.dart';
+import 'services/backup_service.dart';
+import 'ui/appearance.dart';
 import 'ui/locale_controller.dart';
 import 'ui/services_scope.dart';
 import 'ui/shell.dart';
@@ -16,8 +18,12 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A copy of the shop's data before the database is upgraded, and a
+  // restore chosen in the settings is put in place before opening it.
+  await BackupService.beforeOpen();
   final db = AppDatabase.open();
   final locale = await LocaleController.load(db);
+  final appearance = await AppearanceController.load(db);
   SyncServer? hub;
   SyncClient? client;
   if (Platform.isWindows) {
@@ -29,16 +35,22 @@ Future<void> main() async {
     client = SyncClient(db);
     await client.start();
   }
-  runApp(MlkSyncStoreApp(
-      locale: locale,
-      services: Services(db, hub: hub, client: client)));
+  final services = Services(db, hub: hub, client: client);
+  // One automatic backup a day (the last ones are kept), a minute after
+  // start so it never slows the opening.
+  Timer(const Duration(minutes: 1), () => services.backup.autoBackupIfDue());
+  runApp(MlkSyncStoreApp(locale: locale, appearance: appearance, services: services));
 }
 
 class MlkSyncStoreApp extends StatefulWidget {
-  const MlkSyncStoreApp({super.key, this.locale, this.services, this.fontFamily});
+  const MlkSyncStoreApp(
+      {super.key, this.locale, this.appearance, this.services, this.fontFamily});
 
   /// Null in tests: Arabic, not saved.
   final LocaleController? locale;
+
+  /// Null in tests: the default look, not saved.
+  final AppearanceController? appearance;
 
   /// Null in tests: an empty in-memory database.
   final Services? services;
@@ -52,14 +64,31 @@ class MlkSyncStoreApp extends StatefulWidget {
 
 class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
   late final LocaleController locale = widget.locale ?? LocaleController();
+  late final AppearanceController appearance =
+      widget.appearance ?? AppearanceController();
   late final Services services =
       widget.services ?? Services(AppDatabase(NativeDatabase.memory()));
 
+  /// Colors read from [Brand] changed: rebuild every screen, keeping its
+  /// state (an open sale stays open).
+  void _rebuildAll() {
+    if (!mounted) return;
+    void rebuild(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Locale>(
-      valueListenable: locale,
-      builder: (context, current, _) => ServicesScope(
+    return AnimatedBuilder(
+      animation: Listenable.merge([locale, appearance]),
+      builder: (context, _) {
+        final current = locale.value;
+        final look = appearance.value;
+        return ServicesScope(
         services: services,
         child: MaterialApp(
         title: 'MLK Sync Store',
@@ -72,12 +101,26 @@ class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        theme: buildTheme(Brightness.light, fontFamily: widget.fontFamily),
-        darkTheme: buildTheme(Brightness.dark, fontFamily: widget.fontFamily),
-        themeMode: ThemeMode.light,
-        home: AppShell(locale: locale),
+        theme: buildTheme(Brightness.light,
+            fontFamily: widget.fontFamily, palette: look.palette),
+        darkTheme: buildTheme(Brightness.dark,
+            fontFamily: widget.fontFamily, palette: look.palette),
+        themeMode: look.mode,
+        builder: (context, child) {
+          if (Brand.configure(look.palette, Theme.of(context).brightness)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _rebuildAll());
+          }
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+                textScaler: TextScaler.linear(mq.textScaler.scale(1) * look.textScale)),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
+        home: AppShell(locale: locale, appearance: appearance),
         ),
-      ),
+      );
+      },
     );
   }
 }

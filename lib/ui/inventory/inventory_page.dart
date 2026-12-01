@@ -265,7 +265,7 @@ class _InventoryPageState extends State<InventoryPage> {
         if (report != null)
           Text(
               '${t['productsCount']}: ${lines.length} • ${t['countsInPeriod']}: ${report!.countsInPeriod}',
-              style: const TextStyle(color: Brand.muted)),
+              style: TextStyle(color: Brand.muted)),
         const SizedBox(height: 8),
         if (loading)
           const Padding(
@@ -275,7 +275,7 @@ class _InventoryPageState extends State<InventoryPage> {
           Padding(
               padding: const EdgeInsets.all(24),
               child: Center(
-                  child: Text(t['noProducts'], style: const TextStyle(color: Brand.muted))))
+                  child: Text(t['noProducts'], style: TextStyle(color: Brand.muted))))
         else
           for (final l in lines) _line(l),
       ]),
@@ -288,7 +288,7 @@ class _InventoryPageState extends State<InventoryPage> {
     Widget cell(String k, String v, {Color? color}) => Padding(
           padding: const EdgeInsetsDirectional.only(end: 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(k, style: const TextStyle(color: Brand.muted, fontSize: 12)),
+            Text(k, style: TextStyle(color: Brand.muted, fontSize: 12)),
             Text(v, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
           ]),
         );
@@ -306,7 +306,7 @@ class _InventoryPageState extends State<InventoryPage> {
             ),
             Text('${l.closing}',
                 key: Key('closing-${l.productId}'),
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.w800, fontSize: 20, color: Brand.primary)),
           ]),
           const SizedBox(height: 6),

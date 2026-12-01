@@ -141,7 +141,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
               key: const Key('invoiceTitle'),
               style: Theme.of(c).textTheme.titleMedium),
           Text('${t['source']}: ${_source(s)}  ·  ${t[s.method]}',
-              style: const TextStyle(color: Brand.muted)),
+              style: TextStyle(color: Brand.muted)),
           if (s.cancelled)
             Text(t['invoiceCancelled'], style: const TextStyle(color: Brand.danger, fontWeight: FontWeight.w700)),
           const Divider(),

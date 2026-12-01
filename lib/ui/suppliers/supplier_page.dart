@@ -90,7 +90,7 @@ class _SupplierPageState extends State<SupplierPage> {
       body: items.isEmpty
           ? Center(
               child: Text(t['noSuppliers'],
-                  style: const TextStyle(color: Brand.muted)))
+                  style: TextStyle(color: Brand.muted)))
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
               itemCount: items.length,

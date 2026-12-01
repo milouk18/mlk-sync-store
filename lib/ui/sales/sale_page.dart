@@ -436,7 +436,7 @@ class _SalePageState extends State<SalePage> {
                 : null,
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Brand.primary, width: 2),
+              borderSide: BorderSide(color: Brand.primary, width: 2),
             ),
           ),
           onSubmitted: _onScan,
@@ -455,14 +455,14 @@ class _SalePageState extends State<SalePage> {
       Expanded(
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: Brand.surface,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Brand.border),
           ),
           child: lines.isEmpty
               ? Center(
                   child: Text(t['emptyCart'],
-                      style: const TextStyle(color: Brand.muted)))
+                      style: TextStyle(color: Brand.muted)))
               : ListView.builder(
                   itemCount: lines.length,
                   itemBuilder: (_, i) => _lineTile(i),
@@ -471,7 +471,7 @@ class _SalePageState extends State<SalePage> {
       ),
       const SizedBox(height: 6),
       Text(t['shortcuts'],
-          style: const TextStyle(fontSize: 12, color: Brand.muted)),
+          style: TextStyle(fontSize: 12, color: Brand.muted)),
     ]);
   }
 

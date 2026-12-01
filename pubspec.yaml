@@ -1,9 +1,9 @@
 name: mlk_sync_store
 description: MLK Sync Store — برنامج تسيير محلات بالمزامنة
 publish_to: 'none'
-# Android versionCode = ABI × 1000 + build: 64-bit 2003 (> 2002 of
-# test-smart-barcode-stable), so it installs as an update.
-version: 0.3.0+3
+# Android versionCode = ABI × 1000 + build: 64-bit 2004 (> 2003 of
+# test-pro-v1-phase1), so it installs as an update.
+version: 0.4.0+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -30,6 +30,10 @@ dependencies:
   # printers such as the Xprinter XP-370B), share, save
   pdf: ^3.11.1
   printing: ^5.13.4
+  # Backups: choose a backup file to restore (Android, Windows), send a
+  # backup to Drive / WhatsApp / Files from the phone.
+  file_selector: ^1.0.3
+  share_plus: ^11.0.0
 
 dev_dependencies:
   flutter_test:

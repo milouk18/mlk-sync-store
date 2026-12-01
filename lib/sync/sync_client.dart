@@ -60,6 +60,33 @@ class HubProbe {
   final String shopName;
 }
 
+/// Runs [body] so that no network error can escape as an uncaught error.
+///
+/// dart:io's HttpClient can report a connection reset twice: once to the
+/// awaited future and once more to the zone. The second copy is dropped;
+/// a raw network error that reaches us first becomes «hubUnreachable».
+Future<T> guardNetwork<T>(Future<T> Function() body) {
+  final done = Completer<T>();
+  void fail(Object e, StackTrace st) {
+    if (done.isCompleted) return; // stray duplicate after the call ended
+    done.completeError(
+        e is SocketException || e is HttpException || e is HandshakeException || e is TimeoutException
+            ? SyncFailure(SyncProblem.hubUnreachable, '$e')
+            : e,
+        st);
+  }
+
+  runZonedGuarded(() async {
+    try {
+      final r = await body();
+      if (!done.isCompleted) done.complete(r);
+    } catch (e, st) {
+      fail(e, st);
+    }
+  }, fail);
+  return done.future;
+}
+
 /// HTTPS calls to the shop computer. The certificate must match the
 /// fingerprint saved when pairing — otherwise nothing is sent.
 class HubApi {
@@ -81,6 +108,10 @@ class HubApi {
   String? workingHost;
 
   Future<({int status, Map<String, dynamic>? body})> call(String method, String path,
+          {Object? body, Map<String, String>? query}) =>
+      guardNetwork(() => _call(method, path, body: body, query: query));
+
+  Future<({int status, Map<String, dynamic>? body})> _call(String method, String path,
       {Object? body, Map<String, String>? query}) async {
     final order = [if (workingHost != null) workingHost!, ...hosts.where((h) => h != workingHost)];
     SyncFailure? last;
@@ -156,7 +187,10 @@ class HubApi {
 
   /// Connects to an address typed by hand without trusting it yet, to show
   /// the owner the certificate fingerprint to compare with the computer.
-  static Future<HubProbe> probe(String host, int port) async {
+  static Future<HubProbe> probe(String host, int port) =>
+      guardNetwork(() => _probe(host, port));
+
+  static Future<HubProbe> _probe(String host, int port) async {
     String? fp;
     final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..connectionTimeout = const Duration(seconds: 4)
@@ -351,7 +385,11 @@ class SyncClient {
         problem: reason == null ? null : SyncProblem.saleRejected,
         rejectedReason: reason,
       );
-    } on SyncFailure catch (e) {
+    } catch (err) {
+      // Anything else (a stray I/O error, a bad answer) must not stop the
+      // phone from retrying on the next round.
+      final e = err is SyncFailure ? err : SyncFailure(SyncProblem.serverError, '$err');
+      if (err is! SyncFailure) debugPrint('sync round: $err');
       status.value = SyncStatus(
         state: e.problem == SyncProblem.unpaired ? LinkState.unpaired : LinkState.offline,
         pending: await store.pendingCount(),

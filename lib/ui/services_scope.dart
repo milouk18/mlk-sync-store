@@ -28,6 +28,11 @@ class Services {
 
   /// Phone (Android): linked to the shop computer.
   final SyncClient? client;
+
+  /// A linked phone only sells: products, prices, suppliers and purchases
+  /// are managed on the shop computer (its copy would be overwritten, and a
+  /// product created only on the phone would be refused by the computer).
+  bool get catalogLocked => client?.status.value.linked ?? false;
 }
 
 class ServicesScope extends InheritedWidget {

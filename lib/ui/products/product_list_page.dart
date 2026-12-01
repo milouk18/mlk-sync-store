@@ -45,12 +45,25 @@ class _ProductListPageState extends State<ProductListPage> {
     final t = context.t;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _open(const ProductEditPage()),
-        icon: const Icon(Icons.add),
-        label: Text(t['addProduct']),
-      ),
+      floatingActionButton: ServicesScope.of(context).catalogLocked
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _open(const ProductEditPage()),
+              icon: const Icon(Icons.add),
+              label: Text(t['addProduct']),
+            ),
       body: Column(children: [
+        if (ServicesScope.of(context).catalogLocked)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(children: [
+              const Icon(Icons.lock_outline, size: 18, color: Brand.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(t['catalogOnComputer'],
+                      style: const TextStyle(color: Brand.muted))),
+            ]),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: TextField(

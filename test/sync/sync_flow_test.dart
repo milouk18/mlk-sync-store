@@ -10,6 +10,7 @@ import 'package:mlk_sync_store/data/database.dart';
 import 'package:mlk_sync_store/domain/payment.dart';
 import 'package:mlk_sync_store/domain/pricing.dart';
 import 'package:mlk_sync_store/services/catalog_service.dart';
+import 'package:mlk_sync_store/services/invoice_service.dart';
 import 'package:mlk_sync_store/services/purchase_service.dart';
 import 'package:mlk_sync_store/services/sale_service.dart';
 import 'package:mlk_sync_store/sync/hub_identity.dart';
@@ -247,6 +248,17 @@ void main() {
         (await phoneDb.select(phoneDb.saleLines).get()).single.id);
     // The computer's FEFO batch is used for the phone's movement.
     expect((await SaleService(hubDb).batchStock(charger)).single.remainingQty, 8);
+
+    // «الفواتير» on the computer shows it as coming from the phone;
+    // on the phone it is marked as confirmed.
+    final onHub = (await InvoiceService(hubDb).recent()).single;
+    expect(onHub.fromThisDevice, isFalse);
+    expect(onHub.deviceName, startsWith('Android'));
+    expect(onHub.itemCount, 2);
+    expect(onHub.totalCentimes, 300000);
+    final onPhone = (await InvoiceService(phoneDb).recent()).single;
+    expect(onPhone.fromThisDevice, isTrue);
+    expect(onPhone.syncState, 'synced');
 
     await phoneDb.close();
   });

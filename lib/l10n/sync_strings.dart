@@ -1,6 +1,13 @@
 /// Texts of the phone ⇄ computer link (Arabic and French).
 const syncStrings = <String, Map<String, String>>{
   'ar': {
+    'navInvoices': 'الفواتير',
+    'invoice': 'فاتورة',
+    'source': 'المصدر',
+    'thisDevice': 'هذا الجهاز',
+    'phoneDevice': 'هاتف',
+    'noInvoices': 'لا توجد فواتير بعد',
+    'catalogOnComputer': 'المنتجات والأسعار تُعدَّل من حاسوب المحل لأن الهاتف مرتبط به.',
     'navLinkHub': 'ربط هاتف',
     'navLinkPhone': 'الربط',
     'linkHubTitle': 'ربط هاتف بهذا الحاسوب',
@@ -74,6 +81,13 @@ const syncStrings = <String, Map<String, String>>{
     'r_unknown_product': 'فيها منتج غير موجود على الحاسوب. أضف المنتج على الحاسوب ثم زامن.',
   },
   'fr': {
+    'navInvoices': 'Factures',
+    'invoice': 'Facture',
+    'source': 'Origine',
+    'thisDevice': 'Cet appareil',
+    'phoneDevice': 'Téléphone',
+    'noInvoices': 'Aucune facture pour l\'instant',
+    'catalogOnComputer': 'Produits et prix se modifient sur l\'ordinateur du magasin car ce téléphone y est lié.',
     'navLinkHub': 'Lier un téléphone',
     'navLinkPhone': 'Liaison',
     'linkHubTitle': 'Lier un téléphone à cet ordinateur',

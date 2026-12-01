@@ -97,6 +97,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     final highest = v.highest;
     final suggested = v.suggestedSellCentimes;
     final cost = v.actualCostCentimes;
+    final locked = ServicesScope.of(context).catalogLocked;
     final priceBySupplier = {
       for (final p in v.supplierPrices) p.supplierId: p.unitCostCentimes
     };
@@ -115,7 +116,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       appBar: AppBar(
         title: Text(v.nameFor(context.lang)),
         actions: [
-          if (v.barcodes.isEmpty)
+          if (v.barcodes.isEmpty && !locked)
             TextButton.icon(
               onPressed: () async {
                 await ServicesScope.of(context)
@@ -126,6 +127,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               icon: const Icon(Icons.qr_code_2),
               label: Text(t['generateBarcode']),
             ),
+          if (!locked)
           IconButton(
             tooltip: t['edit'],
             icon: const Icon(Icons.edit_outlined),
@@ -203,7 +205,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                   style: FilledButton.styleFrom(
                       backgroundColor: Brand.accent,
                       foregroundColor: Brand.ink),
-                  onPressed: () => _applySuggested(suggested),
+                  onPressed: locked ? null : () => _applySuggested(suggested),
                   child: Text(t['applyToRetail']),
                 ),
             ]),
@@ -256,7 +258,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               style:
                   const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
-            onTap: () => _setPrice(s, priceBySupplier[s.id]),
+            onTap: locked ? null : () => _setPrice(s, priceBySupplier[s.id]),
           ),
         const SizedBox(height: 16),
         box(Column(children: [

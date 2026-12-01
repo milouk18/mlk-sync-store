@@ -80,7 +80,9 @@ class _SupplierPageState extends State<SupplierPage> {
     final t = context.t;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: ServicesScope.of(context).catalogLocked
+          ? null
+          : FloatingActionButton.extended(
         onPressed: _add,
         icon: const Icon(Icons.add),
         label: Text(t['addSupplier']),

@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import 'locale_controller.dart';
 import 'products/product_list_page.dart';
 import 'purchases/purchase_page.dart';
+import 'sales/invoices_page.dart';
 import 'sales/sale_page.dart';
 import 'services_scope.dart';
 import 'suppliers/supplier_page.dart';
@@ -73,21 +74,46 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
-  int index = 0;
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  String current = 'sale';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back on the phone (Wi-Fi may be back): send waiting invoices now.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ServicesScope.of(context).client?.kick();
+  }
+
+  /// Phone, narrow screen: the link screen opens from the top bar.
+  void _openLink() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (c) => Scaffold(
+          appBar: AppBar(title: Text(AppLocalizations.of(c)['navLinkPhone'])),
+          body: const LinkPhonePage())));
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final services = ServicesScope.of(context);
     final hub = services.hub, client = services.client;
-    final items = <(IconData, String)>[
-      (Icons.point_of_sale, t.navSale),
-      (Icons.inventory_2_outlined, t.navProducts),
-      (Icons.receipt_long_outlined, t.navPurchases),
-      (Icons.local_shipping_outlined, t.navSuppliers),
-      if (hub != null) (Icons.phonelink_ring, t['navLinkHub']),
-      if (client != null) (Icons.phonelink, t['navLinkPhone']),
+    final all = <(String, IconData, String)>[
+      ('sale', Icons.point_of_sale, t.navSale),
+      ('products', Icons.inventory_2_outlined, t.navProducts),
+      ('purchases', Icons.receipt_long_outlined, t.navPurchases),
+      ('suppliers', Icons.local_shipping_outlined, t.navSuppliers),
+      ('invoices', Icons.history, t['navInvoices']),
+      if (hub != null) ('link', Icons.phonelink_ring, t['navLinkHub']),
+      if (client != null) ('link', Icons.phonelink, t['navLinkPhone']),
     ];
     // A linked phone sells; purchases are entered on the shop computer so
     // the stock stays right on both.
@@ -103,16 +129,18 @@ class _AppShellState extends State<AppShell> {
                 : const PurchasePage());
     // The sale screen stays alive so an open sale survives tab changes;
     // the other screens are rebuilt (fresh data) each time they are shown.
+    final onSale = current == 'sale';
     final page = Stack(fit: StackFit.expand, children: [
       Offstage(
-        offstage: index != 0,
-        child: TickerMode(enabled: index == 0, child: const SalePage()),
+        offstage: !onSale,
+        child: TickerMode(enabled: onSale, child: const SalePage()),
       ),
-      if (index != 0)
-        switch (index) {
-          1 => const ProductListPage(),
-          2 => purchases,
-          3 => const SupplierPage(),
+      if (!onSale)
+        switch (current) {
+          'products' => const ProductListPage(),
+          'purchases' => purchases,
+          'suppliers' => const SupplierPage(),
+          'invoices' => const InvoicesPage(),
           _ => hub != null ? const LinkHubPage() : const LinkPhonePage(),
         },
     ]);
@@ -122,7 +150,13 @@ class _AppShellState extends State<AppShell> {
     );
 
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth >= 840) {
+      final wide = c.maxWidth >= 840;
+      // On a phone's bottom bar the link screen lives in the top bar.
+      final items = wide || client == null ? all : all.where((i) => i.$1 != 'link').toList();
+      var index = items.indexWhere((i) => i.$1 == current);
+      if (index < 0) index = 0;
+      void go(int i) => setState(() => current = items[i].$1);
+      if (wide) {
         return Scaffold(
           body: Row(children: [
             NavigationRail(
@@ -131,7 +165,7 @@ class _AppShellState extends State<AppShell> {
               backgroundColor: Brand.ink,
               indicatorColor: Brand.primary,
               selectedIndex: index,
-              onDestinationSelected: (i) => setState(() => index = i),
+              onDestinationSelected: go,
               selectedIconTheme: const IconThemeData(color: Colors.white),
               unselectedIconTheme:
                   const IconThemeData(color: Brand.sidebarText),
@@ -177,7 +211,7 @@ class _AppShellState extends State<AppShell> {
               destinations: [
                 for (final it in items)
                   NavigationRailDestination(
-                      icon: Icon(it.$1), label: Text(it.$2)),
+                      icon: Icon(it.$2), label: Text(it.$3)),
               ],
             ),
             Expanded(child: page),
@@ -197,18 +231,25 @@ class _AppShellState extends State<AppShell> {
           ]),
           actions: [
             if (client != null)
-              SyncStatusChip(
-                  client: client, onTap: () => setState(() => index = items.length - 1)),
+              ValueListenableBuilder(
+                valueListenable: client.status,
+                builder: (context, s, _) => s.linked
+                    ? SyncStatusChip(client: client, onTap: _openLink)
+                    : IconButton(
+                        tooltip: t['navLinkPhone'],
+                        onPressed: _openLink,
+                        icon: const Icon(Icons.phonelink)),
+              ),
             langButton,
           ],
         ),
         body: page,
         bottomNavigationBar: NavigationBar(
           selectedIndex: index,
-          onDestinationSelected: (i) => setState(() => index = i),
+          onDestinationSelected: go,
           destinations: [
             for (final it in items)
-              NavigationDestination(icon: Icon(it.$1), label: it.$2),
+              NavigationDestination(icon: Icon(it.$2), label: it.$3),
           ],
         ),
       );

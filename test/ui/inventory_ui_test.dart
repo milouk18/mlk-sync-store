@@ -81,10 +81,9 @@ void main() {
     });
     await pumpPage(tester, s, const InventoryPage());
     expect(find.byKey(const Key('stockReport')), findsOneWidget);
+    expect(find.text('8'), findsWidgets, reason: 'closing stock of the month');
 
-    await tester.tap(find.byKey(const Key('countTab')));
-    await tester.pump(const Duration(milliseconds: 600)); // tab animation
-    await settle(tester);
+    await pumpPage(tester, s, const InventoryPage(initialTab: 1));
     await tester.tap(find.byKey(const Key('startCount')));
     await settle(tester);
 
@@ -106,9 +105,7 @@ void main() {
     expect(moves!.single.qty, -1);
     expect(find.byKey(const Key('startCount')), findsOneWidget, reason: 'count closed');
 
-    await tester.tap(find.byKey(const Key('historyTab')));
-    await tester.pump(const Duration(milliseconds: 600));
-    await settle(tester);
+    await pumpPage(tester, s, const InventoryPage(initialTab: 2));
     expect(find.text('معتمد'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

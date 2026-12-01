@@ -16,13 +16,17 @@ import 'period_picker.dart';
 
 /// «الجرد»: stock movement by period, physical count, count history.
 class InventoryPage extends StatelessWidget {
-  const InventoryPage({super.key});
+  const InventoryPage({super.key, this.initialTab = 0});
+
+  /// 0 movement by period, 1 physical count, 2 count history.
+  final int initialTab;
 
   @override
   Widget build(BuildContext context) {
     final t = context.t;
     return DefaultTabController(
       length: 3,
+      initialIndex: initialTab,
       child: Column(children: [
         Material(
           color: Colors.transparent,

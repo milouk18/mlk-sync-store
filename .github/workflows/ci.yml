@@ -1,7 +1,8 @@
 name: CI
 on:
   push:
-    branches-ignore: [main]
+    # feat/barcode-inventory-sync: only the signed rebuild (signed-rebuild.yml)
+    branches-ignore: [main, feat/barcode-inventory-sync]
   pull_request:
   workflow_dispatch:
     inputs:

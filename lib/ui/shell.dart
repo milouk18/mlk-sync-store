@@ -74,8 +74,17 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
+/// Stable key of each place in the app. The highlighted tab and the page
+/// shown are both derived from the same key, never from a list position
+/// (the list changes with the screen width).
+enum Dest { sale, products, purchases, suppliers, invoices, link }
+
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  String current = 'sale';
+  Dest current = Dest.sale;
+
+  /// Keeps the sale screen (and its open cart) when the layout switches
+  /// between side rail and bottom bar.
+  final _saleKey = GlobalKey(debugLabel: 'sale');
 
   @override
   void initState() {
@@ -106,14 +115,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final t = AppLocalizations.of(context);
     final services = ServicesScope.of(context);
     final hub = services.hub, client = services.client;
-    final all = <(String, IconData, String)>[
-      ('sale', Icons.point_of_sale, t.navSale),
-      ('products', Icons.inventory_2_outlined, t.navProducts),
-      ('purchases', Icons.receipt_long_outlined, t.navPurchases),
-      ('suppliers', Icons.local_shipping_outlined, t.navSuppliers),
-      ('invoices', Icons.history, t['navInvoices']),
-      if (hub != null) ('link', Icons.phonelink_ring, t['navLinkHub']),
-      if (client != null) ('link', Icons.phonelink, t['navLinkPhone']),
+    final all = <(Dest, IconData, String)>[
+      (Dest.sale, Icons.point_of_sale, t.navSale),
+      (Dest.products, Icons.inventory_2_outlined, t.navProducts),
+      (Dest.purchases, Icons.receipt_long_outlined, t.navPurchases),
+      (Dest.suppliers, Icons.local_shipping_outlined, t.navSuppliers),
+      (Dest.invoices, Icons.history, t['navInvoices']),
+      if (hub != null) (Dest.link, Icons.phonelink_ring, t['navLinkHub']),
+      if (client != null) (Dest.link, Icons.phonelink, t['navLinkPhone']),
     ];
     // A linked phone sells; purchases are entered on the shop computer so
     // the stock stays right on both.
@@ -129,21 +138,25 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 : const PurchasePage());
     // The sale screen stays alive so an open sale survives tab changes;
     // the other screens are rebuilt (fresh data) each time they are shown.
-    final onSale = current == 'sale';
-    final page = Stack(fit: StackFit.expand, children: [
-      Offstage(
-        offstage: !onSale,
-        child: TickerMode(enabled: onSale, child: const SalePage()),
-      ),
-      if (!onSale)
-        switch (current) {
-          'products' => const ProductListPage(),
-          'purchases' => purchases,
-          'suppliers' => const SupplierPage(),
-          'invoices' => const InvoicesPage(),
-          _ => hub != null ? const LinkHubPage() : const LinkPhonePage(),
-        },
-    ]);
+    Widget pageFor(Dest shown) {
+      final onSale = shown == Dest.sale;
+      return Stack(fit: StackFit.expand, children: [
+        Offstage(
+          offstage: !onSale,
+          child: TickerMode(
+              enabled: onSale, child: KeyedSubtree(key: _saleKey, child: const SalePage())),
+        ),
+        if (!onSale)
+          switch (shown) {
+            Dest.products => const ProductListPage(),
+            Dest.purchases => purchases,
+            Dest.suppliers => const SupplierPage(),
+            Dest.invoices => const InvoicesPage(),
+            Dest.link => hub != null ? const LinkHubPage() : const LinkPhonePage(),
+            Dest.sale => const SizedBox.shrink(),
+          },
+      ]);
+    }
     final langButton = TextButton(
       onPressed: widget.locale.toggle,
       child: Text(t.switchLanguage),
@@ -152,9 +165,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     return LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 840;
       // On a phone's bottom bar the link screen lives in the top bar.
-      final items = wide || client == null ? all : all.where((i) => i.$1 != 'link').toList();
-      var index = items.indexWhere((i) => i.$1 == current);
-      if (index < 0) index = 0;
+      final items =
+          wide || client == null ? all : all.where((i) => i.$1 != Dest.link).toList();
+      // The current place is not in this layout (the link screen when the
+      // window gets narrow): show «البيع» and highlight it, and stay there.
+      if (!items.any((i) => i.$1 == current)) current = Dest.sale;
+      final index = items.indexWhere((i) => i.$1 == current);
+      final page = pageFor(current);
       void go(int i) => setState(() => current = items[i].$1);
       if (wide) {
         return Scaffold(

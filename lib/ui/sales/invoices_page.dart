@@ -94,14 +94,20 @@ class _InvoicesPageState extends State<InvoicesPage> {
                     color: s.fromThisDevice ? Brand.muted : Brand.primary),
                 title: Text(context.dzd(s.totalCentimes),
                     style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${_time(s.at)} · ${s.itemCount} ${t['pieces']} · ${_source(s)}'),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${_time(s.at)} · ${s.itemCount} ${t['pieces']} · ${_source(s)}'),
+                  // Phone: whether the computer confirmed this invoice.
+                  if (s.syncState != null)
+                    Text(pending ? t['pendingSync'] : t['allSynced'],
+                        key: ValueKey('sync-${s.id}'),
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: pending ? Colors.orange.shade800 : Colors.green.shade700)),
+                ]),
                 trailing: s.syncState == null
                     ? null
-                    : Tooltip(
-                        message: pending ? t['pendingSync'] : t['allSynced'],
-                        child: Icon(pending ? Icons.cloud_upload_outlined : Icons.cloud_done,
-                            color: pending ? Colors.orange.shade800 : Colors.green.shade700),
-                      ),
+                    : Icon(pending ? Icons.cloud_upload_outlined : Icons.cloud_done,
+                        color: pending ? Colors.orange.shade800 : Colors.green.shade700),
               ),
             );
           },

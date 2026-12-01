@@ -98,6 +98,48 @@ void main() {
     expect((await catalog.productView(id)).barcodes, containsAll([code, second]));
   });
 
+  test('scanned code is found however the scanner or keyboard typed it', () async {
+    final id = await oil();
+    for (final typed in [
+      '6130000000011\n',
+      ' 6130000000011\r\n',
+      '6130000000011\t',
+      '٦١٣٠٠٠٠٠٠٠٠١١',
+      ']E06130000000011',
+    ]) {
+      expect((await catalog.findByBarcode(typed))?.product.id, id, reason: typed);
+    }
+    // UPC-A saved, EAN-13 scanned (and the reverse)
+    final upc = await catalog.saveProduct(
+        const ProductInput(nameAr: 'صابون', barcodes: ['036000291452']));
+    expect((await catalog.findByBarcode('0036000291452'))?.product.id, upc);
+    // code typed with Arabic digits is saved in 0-9
+    final tea = await catalog.saveProduct(
+        const ProductInput(nameAr: 'شاي', barcodes: ['٦١٣٠٠٠٠٠٠٠٠٢٨ ']));
+    expect((await catalog.productView(tea)).barcodes, ['6130000000028']);
+    expect((await catalog.searchProducts('٦١٣٠٠٠٠٠٠٠٠٢')).single.product.id, tea);
+  });
+
+  test('archived product: hidden from search, found by barcode, can come back', () async {
+    final id = await oil();
+    await catalog.setArchived(id, true);
+    expect(await catalog.searchProducts(''), isEmpty);
+    expect(await catalog.searchProducts('6130'), isEmpty);
+    expect((await catalog.searchProducts('', onlyArchived: true)).single.product.id, id);
+    final v = await catalog.findByBarcode('6130000000011');
+    expect(v!.product.archived, isTrue);
+    await catalog.setArchived(id, false);
+    expect((await catalog.searchProducts('زيت')).single.product.archived, isFalse);
+  });
+
+  test('a linked phone generates codes in its own block', () async {
+    final id = await catalog.saveProduct(const ProductInput(nameAr: 'خبز'));
+    await db.writeSetting(barcodeBlockKey, '123');
+    final code = await catalog.generateBarcode(id);
+    expect(code, startsWith('201230'));
+    expect(isValidEan13(code), isTrue);
+  });
+
   test('unknown barcode returns null', () async {
     expect(await catalog.findByBarcode('0000000000000'), isNull);
   });

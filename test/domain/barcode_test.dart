@@ -24,4 +24,34 @@ void main() {
   test('out of range sequence is rejected', () {
     expect(() => nextInternalEan13(seq: 0), throwsRangeError);
   });
+
+  group('normalizeBarcode (scanner, camera, Arabic keyboard)', () {
+    test('Enter, CR, Tab, spaces and GS removed', () {
+      expect(normalizeBarcode(' 6130000000011\r\n'), '6130000000011');
+      expect(normalizeBarcode('6130000000011\t'), '6130000000011');
+      expect(normalizeBarcode('613 0000 000011'), '6130000000011');
+      expect(normalizeBarcode('\u001d6130000000011'), '6130000000011');
+    });
+
+    test('Arabic-Indic and Persian digits become 0-9', () {
+      expect(normalizeBarcode('٦١٣٠٠٠٠٠٠٠٠١١'), '6130000000011');
+      expect(normalizeBarcode('۶۱۳۰۰۰۰۰۰۰۰۱۱'), '6130000000011');
+      expect(normalizeBarcode('\u200f٦١٣٠٠٠٠٠٠٠٠١١\u200e'), '6130000000011');
+    });
+
+    test('AIM symbology prefix removed', () {
+      expect(normalizeBarcode(']E06130000000011'), '6130000000011');
+    });
+
+    test('letters of Code 128 kept', () {
+      expect(normalizeBarcode('AB-12/x'), 'AB-12/x');
+    });
+  });
+
+  test('UPC-A and EAN-13 are the same code', () {
+    expect(barcodeVariants('036000291452'), ['036000291452', '0036000291452']);
+    expect(barcodeVariants('0036000291452'), ['0036000291452', '036000291452']);
+    expect(barcodeVariants('6130000000011'), ['6130000000011']);
+    expect(barcodeVariants('  '), isEmpty);
+  });
 }

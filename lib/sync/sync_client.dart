@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../data/database.dart';
+import '../domain/period.dart';
+import '../services/inventory_service.dart';
 import 'protocol.dart';
 import 'sync_store.dart';
 
@@ -38,7 +40,8 @@ class SyncStatus {
 
   final LinkState state;
 
-  /// Sales saved on this phone and not yet confirmed by the computer.
+  /// Sales and product/stock changes saved on this phone and not yet
+  /// confirmed by the computer.
   final int pending;
   final SyncProblem? problem;
   final DateTime? lastSyncAt;
@@ -299,6 +302,7 @@ class SyncClient {
       shopName: '${res['shopName'] ?? info.shopName}',
     ).save(db);
     if (previousHub != res['hubId']) await db.writeSetting(LinkKeys.rev, '');
+    await store.ensureBarcodeBlock();
     _api = null;
     status.value = SyncStatus(state: LinkState.connecting, pending: await store.pendingCount());
     return syncNow();
@@ -348,7 +352,10 @@ class SyncClient {
         HubApi.ok(await _api!.call('GET', '/v1/ping'));
       }
       final a = _api!;
-      // Phone → computer: queued sales, confirmed one by one.
+      // Phone → computer: products added/edited/archived on the phone
+      // first (a sale may be of a new product), then sales, then stock
+      // changes (a count is compared with the stock after those sales).
+      await _sendOps(a, OpKinds.catalog);
       while (true) {
         final batch = await store.pendingSalePayloads();
         if (batch.isEmpty) break;
@@ -367,6 +374,7 @@ class SyncClient {
         await store.markSynced(acked);
         if (rejected > 0 || acked.isEmpty) break;
       }
+      await _sendOps(a, OpKinds.stock);
       // Computer → phone: products, prices, stock (only when changed).
       final since = await db.readSetting(LinkKeys.rev);
       final snap = await a.call('GET', '/v1/snapshot',
@@ -399,6 +407,48 @@ class SyncClient {
         rejectedReason: await store.pendingError(),
       );
     }
+  }
+
+  /// Sends the waiting changes of these kinds; each one stays waiting until
+  /// the computer confirms it (`saved`, or `duplicate` when it already had it).
+  Future<void> _sendOps(HubApi a, List<String> kinds) async {
+    while (true) {
+      final batch = await store.pendingOpPayloads(kinds);
+      if (batch.isEmpty) return;
+      final res = HubApi.ok(await a.call('POST', '/v1/ops', body: {'ops': batch}));
+      final acked = <String>[];
+      var rejected = 0;
+      for (final r in (res['results'] as List? ?? const [])) {
+        final m = (r as Map).cast<String, dynamic>();
+        if (m['status'] == 'saved' || m['status'] == 'duplicate') {
+          acked.add('${m['id']}');
+        } else {
+          rejected++;
+          await store.markOpRejected('${m['id']}', '${m['error'] ?? 'rejected'}');
+        }
+      }
+      await store.markOpsSynced(acked);
+      if (rejected > 0 || acked.isEmpty) return;
+    }
+  }
+
+  /// «Sync a period»: sends every sale and change of [period] again (the
+  /// computer keeps one copy of each) and copies everything back.
+  Future<({int requeued, SyncStatus status})> syncPeriod(Period period) async {
+    final n = await store.requeuePeriod(period);
+    await refresh();
+    return (requeued: n, status: await syncNow());
+  }
+
+  /// The inventory of [period] as the shop computer sees it (all phones
+  /// and the computer together). Throws [SyncFailure] when unreachable.
+  Future<InventoryReport> fetchInventory(Period period) async {
+    final link = await LinkSettings.load(db);
+    if (link == null) throw SyncFailure(SyncProblem.unpaired);
+    final api = _api ??= HubApi(
+        hosts: link.hosts, port: link.port, fingerprint: link.fingerprint, token: link.token);
+    final body = HubApi.ok(await api.call('GET', '/v1/inventory', query: period.toQuery()));
+    return InventoryReport.fromJson(body);
   }
 
   /// The computer may have a new address (router gave it another one):

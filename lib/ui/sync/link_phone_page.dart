@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../domain/period.dart';
 import '../../l10n/app_localizations.dart';
 import '../../sync/protocol.dart';
 import '../../sync/sync_client.dart';
@@ -236,6 +237,23 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
         ),
       );
 
+  Future<void> _syncPeriod(PeriodKind kind) async {
+    final t = context.t;
+    var period = Period.of(kind, DateTime.now());
+    if (kind == PeriodKind.custom) {
+      final now = DateTime.now();
+      final r = await showDateRangePicker(
+          context: context, firstDate: DateTime(now.year - 10), lastDate: now);
+      if (r == null || !mounted) return;
+      period = Period.days(r.start, r.end);
+    }
+    final res = await client.syncPeriod(period);
+    if (!mounted) return;
+    context.toast(res.status.state == LinkState.connected
+        ? '${t['periodSynced']} (${res.requeued})'
+        : t['periodSyncLater']);
+  }
+
   Widget _statusCard(SyncStatus s) {
     final t = context.t;
     final connected = s.state == LinkState.connected;
@@ -274,6 +292,26 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
         onPressed: () => client.syncNow(),
         icon: const Icon(Icons.sync),
         label: Text(t['syncNow']),
+      ),
+      const SizedBox(height: 8),
+      // «Sync a period»: everything of this week / month / year / dates is
+      // sent again (the computer keeps one copy) and copied back.
+      PopupMenuButton<PeriodKind>(
+        key: const Key('syncPeriodMenu'),
+        onSelected: _syncPeriod,
+        itemBuilder: (_) => [
+          PopupMenuItem(value: PeriodKind.week, child: Text(t['periodWeek'])),
+          PopupMenuItem(value: PeriodKind.month, child: Text(t['periodMonth'])),
+          PopupMenuItem(value: PeriodKind.year, child: Text(t['periodYear'])),
+          PopupMenuItem(value: PeriodKind.custom, child: Text(t['periodCustom'])),
+        ],
+        child: IgnorePointer(
+          child: OutlinedButton.icon(
+            onPressed: () {},
+            icon: const Icon(Icons.date_range),
+            label: Text(t['syncPeriod']),
+          ),
+        ),
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(

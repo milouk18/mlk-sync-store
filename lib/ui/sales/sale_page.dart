@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/database.dart';
+import '../../domain/barcode.dart';
 import '../../domain/money.dart';
 import '../../domain/payment.dart';
 import '../../domain/pricing.dart';
@@ -11,6 +12,7 @@ import '../../services/catalog_service.dart';
 import '../../services/sale_service.dart';
 import '../../sync/sync_client.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 
@@ -79,6 +81,7 @@ class _SalePageState extends State<SalePage> {
     final q = text.trim();
     if (q.isEmpty) return;
     final catalog = ServicesScope.of(context).catalog;
+    // Scanner or camera: the code, cleaned (Arabic digits, Enter, Tab…).
     var view = await catalog.findByBarcode(q);
     if (view == null) {
       final found = await catalog.searchProducts(q, limit: 2);
@@ -86,7 +89,9 @@ class _SalePageState extends State<SalePage> {
     }
     if (!mounted) return;
     if (view == null) {
-      context.toast(context.t['notFound']);
+      context.toast('${context.t['notFound']}: ${normalizeBarcode(q)}');
+    } else if (view.product.archived) {
+      context.toast(context.t['productArchived']);
     } else {
       _add(view);
     }
@@ -308,22 +313,32 @@ class _SalePageState extends State<SalePage> {
   Widget _cart() {
     final t = context.t;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(
-        key: const Key('scan'),
-        controller: scan,
-        focusNode: scanFocus,
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        style: const TextStyle(fontSize: 17),
-        decoration: InputDecoration(
-          hintText: t['scanHint'],
-          prefixIcon: const Icon(Icons.qr_code_scanner),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Brand.primary, width: 2),
+      // Some USB scanners end the code with Tab instead of Enter: Tab in
+      // this field adds the product too (and the cursor stays here).
+      CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.tab): () {
+            if (scan.text.trim().isNotEmpty) _onScan(scan.text);
+          },
+        },
+        child: TextField(
+          key: const Key('scan'),
+          controller: scan,
+          focusNode: scanFocus,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          style: const TextStyle(fontSize: 17),
+          decoration: InputDecoration(
+            hintText: t['scanHint'],
+            prefixIcon: const Icon(Icons.qr_code_scanner),
+            suffixIcon: cameraScanAvailable ? ScanBarcodeButton(onCode: _onScan) : null,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Brand.primary, width: 2),
+            ),
           ),
+          onSubmitted: _onScan,
         ),
-        onSubmitted: _onScan,
       ),
       const SizedBox(height: 10),
       SegmentedButton<PriceTier>(

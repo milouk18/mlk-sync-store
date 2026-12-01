@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
+import '../../domain/barcode.dart';
 import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../../services/purchase_service.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 
@@ -72,7 +74,7 @@ class _PurchasePageState extends State<PurchasePage> {
     }
     if (!mounted) return;
     if (v == null) {
-      context.toast(context.t['notFound']);
+      context.toast('${context.t['notFound']}: ${normalizeBarcode(q)}');
     } else {
       _add(v);
     }
@@ -167,6 +169,7 @@ class _PurchasePageState extends State<PurchasePage> {
             decoration: InputDecoration(
               hintText: t['scanHint'],
               prefixIcon: const Icon(Icons.add_shopping_cart),
+              suffixIcon: cameraScanAvailable ? ScanBarcodeButton(onCode: _onScan) : null,
             ),
             onSubmitted: _onScan,
           ),

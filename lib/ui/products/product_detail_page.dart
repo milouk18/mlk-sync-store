@@ -5,6 +5,7 @@ import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../common.dart';
+import '../inventory/stock_dialogs.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 import 'product_edit_page.dart';
@@ -97,7 +98,10 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     final highest = v.highest;
     final suggested = v.suggestedSellCentimes;
     final cost = v.actualCostCentimes;
+    // Linked phone: supplier prices are set on the computer; the product
+    // itself and its stock can be changed here (sent automatically).
     final locked = ServicesScope.of(context).catalogLocked;
+    final name = v.nameFor(context.lang);
     final priceBySupplier = {
       for (final p in v.supplierPrices) p.supplierId: p.unitCostCentimes
     };
@@ -116,7 +120,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       appBar: AppBar(
         title: Text(v.nameFor(context.lang)),
         actions: [
-          if (v.barcodes.isEmpty && !locked)
+          if (v.barcodes.isEmpty)
             TextButton.icon(
               onPressed: () async {
                 await ServicesScope.of(context)
@@ -127,13 +131,31 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               icon: const Icon(Icons.qr_code_2),
               label: Text(t['generateBarcode']),
             ),
-          if (!locked)
           IconButton(
             tooltip: t['edit'],
             icon: const Icon(Icons.edit_outlined),
             onPressed: () async {
               await Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => ProductEditPage(view: v)));
+              _load();
+            },
+          ),
+          IconButton(
+            key: const Key('archiveToggle'),
+            tooltip: v.product.archived ? t['unarchive'] : t['archive'],
+            icon: Icon(v.product.archived
+                ? Icons.unarchive_outlined
+                : Icons.archive_outlined),
+            onPressed: () async {
+              final archive = !v.product.archived;
+              if (archive &&
+                  !await confirmDialog(context,
+                      title: t['archive'], body: t['archiveConfirm'], ok: t['archive'])) {
+                return;
+              }
+              if (!context.mounted) return;
+              await ServicesScope.of(context).catalog.setArchived(v.product.id, archive);
+              if (context.mounted) context.toast(t[archive ? 'archivedOk' : 'unarchivedOk']);
               _load();
             },
           ),
@@ -146,6 +168,33 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           Text('${t['stock']}: ${v.stock}',
               style: const TextStyle(
                   fontWeight: FontWeight.w700, color: Brand.primary)),
+          if (v.product.archived)
+            Text(t['archivedLabel'], style: const TextStyle(color: Brand.danger)),
+        ]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            key: const Key('stockInOut'),
+            onPressed: () async {
+              if (await showStockAdjustDialog(context,
+                  productId: v.product.id, productName: name, stock: v.stock)) {
+                _load();
+              }
+            },
+            icon: const Icon(Icons.swap_vert),
+            label: Text(t['stockInOut']),
+          ),
+          OutlinedButton.icon(
+            key: const Key('physicalCount'),
+            onPressed: () async {
+              if (await showCountDialog(context,
+                  productId: v.product.id, productName: name, stock: v.stock)) {
+                _load();
+              }
+            },
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text(t['physicalCount']),
+          ),
         ]),
         const SizedBox(height: 16),
         Wrap(spacing: 12, runSpacing: 12, children: [
@@ -205,7 +254,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                   style: FilledButton.styleFrom(
                       backgroundColor: Brand.accent,
                       foregroundColor: Brand.ink),
-                  onPressed: locked ? null : () => _applySuggested(suggested),
+                  onPressed: () => _applySuggested(suggested),
                   child: Text(t['applyToRetail']),
                 ),
             ]),

@@ -19,6 +19,7 @@ class _ProductListPageState extends State<ProductListPage> {
   List<ProductView> items = [];
   String query = '';
   bool loading = true;
+  bool archived = false;
 
   @override
   void initState() {
@@ -27,7 +28,9 @@ class _ProductListPageState extends State<ProductListPage> {
   }
 
   Future<void> _load() async {
-    final r = await ServicesScope.of(context).catalog.searchProducts(query);
+    final r = await ServicesScope.of(context)
+        .catalog
+        .searchProducts(query, onlyArchived: archived);
     if (!mounted) return;
     setState(() {
       items = r;
@@ -45,37 +48,49 @@ class _ProductListPageState extends State<ProductListPage> {
     final t = context.t;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: ServicesScope.of(context).catalogLocked
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _open(const ProductEditPage()),
-              icon: const Icon(Icons.add),
-              label: Text(t['addProduct']),
-            ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _open(const ProductEditPage()),
+        icon: const Icon(Icons.add),
+        label: Text(t['addProduct']),
+      ),
       body: Column(children: [
-        if (ServicesScope.of(context).catalogLocked)
+        if (ServicesScope.of(context).sendsChangesToComputer)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(children: [
-              const Icon(Icons.lock_outline, size: 18, color: Brand.muted),
+              const Icon(Icons.sync, size: 18, color: Brand.muted),
               const SizedBox(width: 6),
               Expanded(
-                  child: Text(t['catalogOnComputer'],
+                  child: Text(t['changesSentToComputer'],
                       style: const TextStyle(color: Brand.muted))),
             ]),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: TextField(
-            decoration: InputDecoration(
-              hintText: t['search'],
-              prefixIcon: const Icon(Icons.search),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                decoration: InputDecoration(
+                  hintText: t['search'],
+                  prefixIcon: const Icon(Icons.search),
+                ),
+                onChanged: (v) {
+                  query = v;
+                  _load();
+                },
+              ),
             ),
-            onChanged: (v) {
-              query = v;
-              _load();
-            },
-          ),
+            const SizedBox(width: 8),
+            FilterChip(
+              key: const Key('archivedFilter'),
+              label: Text(t['archivedProducts']),
+              selected: archived,
+              onSelected: (v) {
+                setState(() => archived = v);
+                _load();
+              },
+            ),
+          ]),
         ),
         Expanded(
           child: loading

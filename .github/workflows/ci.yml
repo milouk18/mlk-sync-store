@@ -97,7 +97,7 @@ jobs:
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
   publish-test:
     needs: [android, windows]
-    if: always() && needs.android.result == 'success' && (github.ref == 'refs/heads/feat/phase1-foundation' || github.ref == 'refs/heads/feat/local-wifi-sync' || github.ref == 'refs/heads/feat/shop-sync-ready' || github.ref == 'refs/heads/fix/keyed-shell-navigation' || github.ref == 'refs/heads/test/lost-ack-once')
+    if: always() && needs.android.result == 'success' && (github.ref == 'refs/heads/feat/phase1-foundation' || github.ref == 'refs/heads/feat/local-wifi-sync' || github.ref == 'refs/heads/feat/shop-sync-ready' || github.ref == 'refs/heads/fix/keyed-shell-navigation' || github.ref == 'refs/heads/test/lost-ack-once' || github.ref == 'refs/heads/feat/barcode-inventory-sync')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -114,9 +114,9 @@ jobs:
           ls -la
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/test/lost-ack-once' && 'test-lost-ack-once' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'test-shop-sync-nav' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'test-shop-sync' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
+          tag_name: ${{ github.ref == 'refs/heads/feat/barcode-inventory-sync' && 'test-inventory-sync' || github.ref == 'refs/heads/test/lost-ack-once' && 'test-lost-ack-once' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'test-shop-sync-nav' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'test-shop-sync' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
           target_commitish: ${{ github.sha }}
-          name: ${{ github.ref == 'refs/heads/test/lost-ack-once' && 'نسخة تجريبية — فاتورة الهاتف تصل مرة واحدة' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'نسخة تجريبية — إصلاح التنقل والفواتير' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
+          name: ${{ github.ref == 'refs/heads/feat/barcode-inventory-sync' && 'نسخة تجريبية — الباركود والجرد ومزامنة المخزن' || github.ref == 'refs/heads/test/lost-ack-once' && 'نسخة تجريبية — فاتورة الهاتف تصل مرة واحدة' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'نسخة تجريبية — إصلاح التنقل والفواتير' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
           prerelease: true
           body: |
             نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).

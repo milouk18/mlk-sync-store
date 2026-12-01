@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 /// Version of the phone ⇄ computer protocol. Both sides must match.
-const syncProtocol = 1;
+const syncProtocol = 2;
 const protocolHeader = 'x-mlk-protocol';
 
 /// TCP port the shop computer listens on (another one is picked if busy).

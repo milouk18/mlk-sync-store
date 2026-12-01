@@ -38,13 +38,12 @@ Future<Services> phone(WidgetTester tester, {required bool linked}) async {
 }
 
 void main() {
-  testWidgets('linked phone: products are read-only, invoice waits for the computer',
+  testWidgets('linked phone: products can be added (sent to the computer), invoice waits',
       timeout: const Timeout(Duration(seconds: 60)), (tester) async {
     final s = await phone(tester, linked: true);
     await pumpPage(tester, s, const ProductListPage(), size: const Size(412, 900));
-    expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.text('المنتجات والأسعار تُعدَّل من حاسوب المحل لأن الهاتف مرتبط به.'),
-        findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.textContaining('تُرسل تلقائيًا إلى حاسوب المحل'), findsOneWidget);
 
     await pumpPage(tester, s, const InvoicesPage(), size: const Size(412, 900));
     expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
@@ -58,6 +57,7 @@ void main() {
     final s = await phone(tester, linked: false);
     await pumpPage(tester, s, const ProductListPage(), size: const Size(412, 900));
     expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.textContaining('تُرسل تلقائيًا إلى حاسوب المحل'), findsNothing);
 
     await pumpPage(tester, s, const InvoicesPage(), size: const Size(412, 900));
     expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);

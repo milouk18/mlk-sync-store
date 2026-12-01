@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
 import '../services/catalog_service.dart';
+import '../services/inventory_service.dart';
 import '../services/purchase_service.dart';
 import '../services/sale_service.dart';
 import '../sync/sync_client.dart';
@@ -11,16 +12,23 @@ import '../sync/sync_store.dart';
 /// The app's services, shared by every screen.
 class Services {
   Services(this.db, {this.hub, this.client})
-      : catalog = CatalogService(db),
-        purchases = PurchaseService(db),
+      : purchases = PurchaseService(db),
         sync = SyncStore(db) {
+    // On a linked phone every product or stock change is queued for the
+    // shop computer in the same transaction, then sent right away (and
+    // again automatically until the computer confirms it).
+    catalog = CatalogService(db,
+        onProductChanged: sync.enqueueProductIfLinked, onCommitted: client?.kick);
     sales = SaleService(db, onSaleInTransaction: sync.enqueueIfLinked);
+    inventory = InventoryService(db,
+        onStockOp: sync.enqueueStockOpIfLinked, onCommitted: client?.kick);
   }
 
   final AppDatabase db;
-  final CatalogService catalog;
+  late final CatalogService catalog;
   final PurchaseService purchases;
   late final SaleService sales;
+  late final InventoryService inventory;
   final SyncStore sync;
 
   /// Shop computer (Windows): receives phones on the Wi-Fi network.
@@ -29,10 +37,14 @@ class Services {
   /// Phone (Android): linked to the shop computer.
   final SyncClient? client;
 
-  /// A linked phone only sells: products, prices, suppliers and purchases
-  /// are managed on the shop computer (its copy would be overwritten, and a
-  /// product created only on the phone would be refused by the computer).
+  /// On a linked phone, suppliers, supplier prices and purchases are
+  /// managed on the shop computer. Products (add, edit, archive, barcode)
+  /// and stock (in/out, physical count) can be changed on the phone: they
+  /// are sent to the computer automatically.
   bool get catalogLocked => client?.status.value.linked ?? false;
+
+  /// Linked phone: product and stock changes go to the shop computer.
+  bool get sendsChangesToComputer => client?.status.value.linked ?? false;
 }
 
 class ServicesScope extends InheritedWidget {

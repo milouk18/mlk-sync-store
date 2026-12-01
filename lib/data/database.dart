@@ -31,6 +31,9 @@ class Products extends Table with SyncColumns {
   DateTimeColumn get lastSaleAt => dateTime().nullable()();
   IntColumn get lastSalePriceCentimes => integer().nullable()();
 
+  /// Archived products are hidden from sale and lists, but kept (history).
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -109,7 +112,8 @@ class StockMovements extends Table with SyncColumns {
   /// Positive = in, negative = out.
   IntColumn get qty => integer()();
 
-  /// purchase, sale or adjust.
+  /// purchase, sale, adjust (manual in/out), count (physical inventory)
+  /// or hub_base (phone: the computer's stock).
   TextColumn get kind => text()();
   TextColumn get refId => text().nullable()();
   DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
@@ -181,6 +185,60 @@ class SaleLines extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// Physical inventory: what was counted on the shelf at [at], what the
+/// software expected, and the correction written as a `count` movement.
+@DataClassName('StockCount')
+class StockCounts extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get productId => text().references(Products, #id)();
+  IntColumn get countedQty => integer()();
+  IntColumn get expectedQty => integer()();
+  IntColumn get deltaQty => integer()();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Phone side: product changes and stock changes waiting to be confirmed by
+/// the shop computer (same idea as [SyncOutbox] for sales). The id is also
+/// the `refId` of the stock movement it carries, so the computer stores it
+/// once even when it is sent again.
+@DataClassName('SyncOp')
+class SyncOps extends Table {
+  TextColumn get id => text()();
+
+  /// product, stock_adjust or stock_count.
+  TextColumn get kind => text()();
+  TextColumn get productId => text().nullable()();
+
+  /// JSON body sent to the computer.
+  TextColumn get payload => text()();
+
+  /// pending or synced.
+  TextColumn get state => text().withDefault(const Constant('pending'))();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Computer side: operations from phones already applied (never twice).
+@DataClassName('AppliedOp')
+class AppliedOps extends Table {
+  TextColumn get id => text()();
+  TextColumn get deviceId => text()();
+  TextColumn get kind => text()();
+  DateTimeColumn get appliedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Phone side: sales waiting to be confirmed by the shop computer.
 /// A row stays `pending` until the computer answers that it saved the sale.
 @DataClassName('OutboxEntry')
@@ -240,6 +298,9 @@ class Settings extends Table {
     Settings,
     SyncOutbox,
     PairedDevices,
+    StockCounts,
+    SyncOps,
+    AppliedOps,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -250,7 +311,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -260,6 +321,13 @@ class AppDatabase extends _$AppDatabase {
           if (from < 2) {
             await m.createTable(syncOutbox);
             await m.createTable(pairedDevices);
+          }
+          // v3: archive, physical inventory, product/stock changes from phones.
+          if (from < 3) {
+            await m.addColumn(products, products.archived);
+            await m.createTable(stockCounts);
+            await m.createTable(syncOps);
+            await m.createTable(appliedOps);
           }
         },
         beforeOpen: (details) async {

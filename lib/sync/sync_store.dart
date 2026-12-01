@@ -1,6 +1,14 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/barcode.dart';
+import '../domain/period.dart';
+import '../domain/pricing.dart';
+import '../services/catalog_service.dart';
+import '../services/inventory_service.dart';
 import '../services/sale_service.dart';
 
 /// Phone settings of the link with the shop computer.
@@ -61,6 +69,17 @@ class LinkSettings {
       (db.delete(db.settings)..where((s) => s.key.isIn(LinkKeys.all))).go();
 }
 
+/// Kinds of [SyncOps] rows, in the order the phone sends them: products
+/// first (a sale may need a product created on the phone), then sales,
+/// then stock changes (a count compares with the stock after those sales).
+abstract final class OpKinds {
+  static const product = 'product';
+  static const stockAdjust = 'stock_adjust';
+  static const stockCount = 'stock_count';
+  static const catalog = [product];
+  static const stock = [stockAdjust, stockCount];
+}
+
 /// The computer refused a sale; the phone keeps it and shows why.
 class SyncRejected implements Exception {
   SyncRejected(this.code);
@@ -94,7 +113,10 @@ class SyncStore {
         mode: InsertMode.insertOrIgnore);
   }
 
-  Future<int> pendingCount() async {
+  /// Sales and product/stock changes not yet confirmed by the computer.
+  Future<int> pendingCount() async => await pendingSalesCount() + await pendingOpsCount();
+
+  Future<int> pendingSalesCount() async {
     final c = db.syncOutbox.saleId.count();
     final q = db.selectOnly(db.syncOutbox)
       ..addColumns([c])
@@ -102,14 +124,148 @@ class SyncStore {
     return (await q.getSingle()).read(c) ?? 0;
   }
 
-  /// Last refusal reason among pending sales, if any.
+  Future<int> pendingOpsCount() async {
+    final c = db.syncOps.id.count();
+    final q = db.selectOnly(db.syncOps)
+      ..addColumns([c])
+      ..where(db.syncOps.state.equals('pending'));
+    return (await q.getSingle()).read(c) ?? 0;
+  }
+
+  /// Last refusal reason among pending sales or changes, if any.
   Future<String?> pendingError() async {
     final rows = await (db.select(db.syncOutbox)
           ..where((o) => o.state.equals('pending') & o.lastError.isNotNull())
           ..limit(1))
         .get();
-    return rows.isEmpty ? null : rows.first.lastError;
+    if (rows.isNotEmpty) return rows.first.lastError;
+    final ops = await (db.select(db.syncOps)
+          ..where((o) => o.state.equals('pending') & o.lastError.isNotNull())
+          ..limit(1))
+        .get();
+    return ops.isEmpty ? null : ops.first.lastError;
   }
+
+  Future<bool> _linked() async => await db.readSetting(LinkKeys.token) != null;
+
+  /// Gives a linked phone its own block of internal barcodes.
+  Future<void> ensureBarcodeBlock() async {
+    if (await db.readSetting(barcodeBlockKey) != null) return;
+    final h = sha256.convert(utf8.encode(await deviceId())).toString();
+    await db.writeSetting(barcodeBlockKey, '${100 + int.parse(h.substring(0, 6), radix: 16) % 900}');
+  }
+
+  /// Everything the computer needs to create or update the product.
+  Future<Map<String, dynamic>> productPayload(String productId) async {
+    final p = await (db.select(db.products)..where((x) => x.id.equals(productId))).getSingle();
+    final codes = await (db.select(db.productBarcodes)
+          ..where((b) => b.productId.equals(productId)))
+        .get();
+    final prices = await (db.select(db.productPrices)
+          ..where((x) => x.productId.equals(productId)))
+        .get();
+    return {
+      'product': p.toJson(),
+      'barcodes': [
+        for (final b in codes) {'code': b.code, 'isGenerated': b.isGenerated}
+      ],
+      'prices': {for (final x in prices) x.tier: x.priceCentimes},
+    };
+  }
+
+  /// Called inside the product change's transaction: queues the product's
+  /// new state for the computer when the phone is linked. A newer change
+  /// of the same product replaces the one still waiting.
+  Future<void> enqueueProductIfLinked(String productId) async {
+    if (!await _linked()) return;
+    final payload = await productPayload(productId);
+    await (db.delete(db.syncOps)
+          ..where((o) =>
+              o.kind.equals(OpKinds.product) &
+              o.productId.equals(productId) &
+              o.state.equals('pending')))
+        .go();
+    await db.into(db.syncOps).insert(SyncOpsCompanion.insert(
+          id: newId(),
+          kind: OpKinds.product,
+          productId: Value(productId),
+          payload: jsonEncode(payload),
+        ));
+  }
+
+  /// Called inside a stock change's transaction ([opId] is the count or
+  /// adjustment id, also its movement's refId).
+  Future<void> enqueueStockOpIfLinked(String kind, String opId, String productId) async {
+    if (!await _linked()) return;
+    final Map<String, dynamic> payload;
+    if (kind == OpKinds.stockCount) {
+      final c = await (db.select(db.stockCounts)..where((x) => x.id.equals(opId))).getSingle();
+      final m = await (db.select(db.stockMovements)
+            ..where((x) => x.refId.equals(opId) & x.kind.equals('count'))
+            ..limit(1))
+          .getSingleOrNull();
+      payload = {'count': c.toJson(), if (m != null) 'movementId': m.id};
+    } else if (kind == OpKinds.stockAdjust) {
+      final m = await (db.select(db.stockMovements)
+            ..where((x) => x.refId.equals(opId) & x.kind.equals('adjust')))
+          .getSingle();
+      payload = {'movement': m.toJson()};
+    } else {
+      throw ArgumentError.value(kind, 'kind');
+    }
+    await db.into(db.syncOps).insert(
+        SyncOpsCompanion.insert(
+            id: opId, kind: kind, productId: Value(productId), payload: jsonEncode(payload)),
+        mode: InsertMode.insertOrIgnore);
+  }
+
+  /// Pending changes of these kinds, oldest first.
+  Future<List<Map<String, dynamic>>> pendingOpPayloads(List<String> kinds,
+      {int limit = 50}) async {
+    final rows = await (db.select(db.syncOps)
+          ..where((o) => o.state.equals('pending') & o.kind.isIn(kinds))
+          ..orderBy([(o) => OrderingTerm.asc(o.createdAt), (o) => OrderingTerm.asc(o.id)])
+          ..limit(limit))
+        .get();
+    return [
+      for (final o in rows) {'id': o.id, 'kind': o.kind, 'payload': jsonDecode(o.payload)}
+    ];
+  }
+
+  Future<void> markOpsSynced(Iterable<String> ids) async {
+    if (ids.isEmpty) return;
+    await (db.update(db.syncOps)..where((o) => o.id.isIn(ids))).write(SyncOpsCompanion(
+        state: const Value('synced'),
+        lastError: const Value(null),
+        syncedAt: Value(DateTime.now())));
+  }
+
+  Future<void> markOpRejected(String id, String error) => db.customUpdate(
+        'UPDATE sync_ops SET attempts = attempts + 1, last_error = ? WHERE id = ?',
+        variables: [Variable.withString(error), Variable.withString(id)],
+        updates: {db.syncOps},
+      );
+
+  /// «Sync a period»: sends again every sale and change of [period] (the
+  /// computer keeps one copy of each: ids are fixed) and copies the whole
+  /// catalog and stock again. Returns how many were queued again.
+  Future<int> requeuePeriod(Period period) => db.transaction(() async {
+        final inPeriod = db.selectOnly(db.sales)
+          ..addColumns([db.sales.id])
+          ..where(db.sales.at.isBiggerOrEqualValue(period.from) &
+              db.sales.at.isSmallerThanValue(period.to));
+        final a = await (db.update(db.syncOutbox)
+              ..where((o) => o.state.equals('synced') & o.saleId.isInQuery(inPeriod)))
+            .write(const SyncOutboxCompanion(state: Value('pending'), syncedAt: Value(null)));
+        final b = await (db.update(db.syncOps)
+              ..where((o) =>
+                  o.state.equals('synced') &
+                  o.createdAt.isBiggerOrEqualValue(period.from) &
+                  o.createdAt.isSmallerThanValue(period.to)))
+            .write(const SyncOpsCompanion(state: Value('pending'), syncedAt: Value(null)));
+        await db.writeSetting(LinkKeys.rev, '');
+        return a + b;
+      });
 
   /// Pending sales with all their rows, ids included, oldest first.
   Future<List<Map<String, dynamic>>> pendingSalePayloads({int limit = 20}) async {
@@ -172,9 +328,21 @@ class SyncStore {
         List<Map<String, dynamic>> rows(String k) =>
             [for (final r in (snap[k] as List? ?? const [])) (r as Map).cast<String, dynamic>()];
 
+        // Products changed on this phone and not yet confirmed keep the
+        // phone's version until the computer has it.
+        final waiting = (await (db.selectOnly(db.syncOps)
+                  ..addColumns([db.syncOps.productId])
+                  ..where(db.syncOps.state.equals('pending') &
+                      db.syncOps.kind.equals(OpKinds.product)))
+                .map((r) => r.read(db.syncOps.productId))
+                .get())
+            .whereType<String>()
+            .toSet();
         final products = rows('products').map(Product.fromJson).toList();
         final ids = [for (final p in products) p.id];
+        final copied = [for (final id in ids) if (!waiting.contains(id)) id];
         for (final p in products) {
+          if (waiting.contains(p.id)) continue;
           await db.into(db.products).insertOnConflictUpdate(p);
         }
         for (final s in rows('suppliers').map(Supplier.fromJson)) {
@@ -183,37 +351,47 @@ class SyncStore {
         for (final c in rows('customers').map(Customer.fromJson)) {
           await db.into(db.customers).insertOnConflictUpdate(c);
         }
-        for (final chunk in _chunks(ids)) {
+        for (final chunk in _chunks(copied)) {
           await (db.delete(db.productBarcodes)..where((b) => b.productId.isIn(chunk))).go();
           await (db.delete(db.productPrices)..where((b) => b.productId.isIn(chunk))).go();
+        }
+        for (final chunk in _chunks(ids)) {
           await (db.delete(db.supplierPrices)..where((b) => b.productId.isIn(chunk))).go();
         }
         for (final b in rows('barcodes').map(ProductBarcode.fromJson)) {
+          if (waiting.contains(b.productId)) continue;
           await db.into(db.productBarcodes).insertOnConflictUpdate(b);
         }
         for (final p in rows('prices').map(ProductPrice.fromJson)) {
+          if (waiting.contains(p.productId)) continue;
           await db.into(db.productPrices).insertOnConflictUpdate(p);
         }
         for (final p in rows('supplierPrices').map(SupplierPriceRow.fromJson)) {
           await db.into(db.supplierPrices).insertOnConflictUpdate(p);
         }
 
-        // Stock: keep only this phone's own queued sales, then add one base
-        // row per product so the total matches the computer.
+        // Stock: keep only this phone's own queued sales and stock changes,
+        // then add one base row per product so the total matches the computer.
         final queued = db.selectOnly(db.syncOutbox)..addColumns([db.syncOutbox.saleId]);
+        final queuedOps = db.selectOnly(db.syncOps)..addColumns([db.syncOps.id]);
         for (final chunk in _chunks(ids)) {
           await (db.delete(db.stockMovements)
                 ..where((m) =>
                     m.productId.isIn(chunk) &
-                    (m.refId.isNull() | m.refId.isNotInQuery(queued))))
+                    (m.refId.isNull() |
+                        (m.refId.isNotInQuery(queued) & m.refId.isNotInQuery(queuedOps)))))
               .go();
         }
+        // The computer's stock already contains what it confirmed.
         final confirmed = <String, int>{};
         final r = await db.customSelect(
           "SELECT m.product_id AS p, SUM(m.qty) AS q FROM stock_movements m "
-          "JOIN sync_outbox o ON o.sale_id = m.ref_id "
-          "WHERE m.kind = 'sale' AND o.state = 'synced' GROUP BY m.product_id",
-          readsFrom: {db.stockMovements, db.syncOutbox},
+          "WHERE (m.kind = 'sale' AND m.ref_id IN "
+          "(SELECT sale_id FROM sync_outbox WHERE state = 'synced')) "
+          "OR (m.kind IN ('adjust', 'count') AND m.ref_id IN "
+          "(SELECT id FROM sync_ops WHERE state = 'synced')) "
+          "GROUP BY m.product_id",
+          readsFrom: {db.stockMovements, db.syncOutbox, db.syncOps},
         ).get();
         for (final row in r) {
           confirmed[row.read<String>('p')] = row.read<int>('q');
@@ -266,44 +444,11 @@ class SyncStore {
           await db.into(db.saleLines).insert(l.copyWith(deviceId: fromDevice));
         }
 
-        // The phone has no batches: give its stock movement the computer's
-        // batches in FEFO order (the sale already happened, so expired
-        // batches are used last instead of refusing). The first part keeps
-        // the phone's id, extra parts get ids derived from it.
-        final sales = SaleService(db);
-        final today = DateTime.now();
         for (final m in moves) {
-          var left = -m.qty;
-          if (left <= 0 || m.kind != 'sale' || m.refId != sale.id) {
+          if (m.qty >= 0 || m.kind != 'sale' || m.refId != sale.id) {
             throw SyncRejected('bad_movement');
           }
-          final batches = (await sales.batchStock(m.productId))
-              .where((b) => b.remainingQty > 0)
-              .toList()
-            ..sort((a, b) {
-              bool exp(BatchView v) =>
-                  v.expiresOn != null &&
-                  v.expiresOn!.isBefore(DateTime(today.year, today.month, today.day));
-              return (exp(a) ? 1 : 0) - (exp(b) ? 1 : 0);
-            });
-          var part = 0;
-          Future<void> put(String? batchId, int qty) async {
-            await db.into(db.stockMovements).insert(m.copyWith(
-                  id: part == 0 ? m.id : '${m.id}~$part',
-                  batchId: Value(batchId),
-                  qty: -qty,
-                  deviceId: fromDevice,
-                ));
-            part++;
-          }
-
-          for (final b in batches) {
-            if (left == 0) break;
-            final take = left < b.remainingQty ? left : b.remainingQty;
-            await put(b.batchId, take);
-            left -= take;
-          }
-          if (left > 0) await put(null, left);
+          await _insertOut(m, fromDevice);
         }
 
         for (final l in lines) {
@@ -318,6 +463,170 @@ class SyncStore {
         }
         return 'saved';
       });
+
+  /// Stock out sent by a phone (sale, manual out, count): the phone has no
+  /// batches, so the movement gets the computer's batches in FEFO order
+  /// (it already happened, so expired batches are used last instead of
+  /// refusing). The first part keeps the phone's id, extra parts get ids
+  /// derived from it.
+  Future<void> _insertOut(StockMovement m, String fromDevice) async {
+    var left = -m.qty;
+    final today = DateTime.now();
+    final batches = (await SaleService(db).batchStock(m.productId))
+        .where((b) => b.remainingQty > 0)
+        .toList()
+      ..sort((a, b) {
+        bool exp(BatchView v) =>
+            v.expiresOn != null &&
+            v.expiresOn!.isBefore(DateTime(today.year, today.month, today.day));
+        return (exp(a) ? 1 : 0) - (exp(b) ? 1 : 0);
+      });
+    var part = 0;
+    Future<void> put(String? batchId, int qty) async {
+      await db.into(db.stockMovements).insert(m.copyWith(
+            id: part == 0 ? m.id : '${m.id}~$part',
+            batchId: Value(batchId),
+            qty: -qty,
+            deviceId: fromDevice,
+          ));
+      part++;
+    }
+
+    for (final b in batches) {
+      if (left == 0) break;
+      final take = left < b.remainingQty ? left : b.remainingQty;
+      await put(b.batchId, take);
+      left -= take;
+    }
+    if (left > 0) await put(null, left);
+  }
+
+  /// Applies one product or stock change sent by a phone, all or nothing.
+  /// The same change sent again returns `duplicate` without writing.
+  Future<String> applyOp(Map<String, dynamic> op, String fromDevice) =>
+      db.transaction(() async {
+        final id = '${op['id'] ?? ''}';
+        final kind = '${op['kind'] ?? ''}';
+        final payload = op['payload'];
+        if (id.isEmpty || payload is! Map) throw SyncRejected('bad_op');
+        final body = payload.cast<String, dynamic>();
+        final done = await (db.select(db.appliedOps)..where((o) => o.id.equals(id)))
+            .getSingleOrNull();
+        if (done != null) return 'duplicate';
+        switch (kind) {
+          case OpKinds.product:
+            await _applyProduct(body, fromDevice);
+          case OpKinds.stockAdjust:
+            await _applyAdjust(id, body, fromDevice);
+          case OpKinds.stockCount:
+            await _applyCount(id, body, fromDevice);
+          default:
+            throw SyncRejected('unknown_op');
+        }
+        await db.into(db.appliedOps)
+            .insert(AppliedOpsCompanion.insert(id: id, deviceId: fromDevice, kind: kind));
+        return 'saved';
+      });
+
+  Future<void> _knownProduct(String productId) async {
+    final p = await (db.select(db.products)..where((x) => x.id.equals(productId)))
+        .getSingleOrNull();
+    if (p == null) throw SyncRejected('unknown_product');
+  }
+
+  Future<void> _applyProduct(Map<String, dynamic> body, String fromDevice) async {
+    final raw = body['product'];
+    if (raw is! Map) throw SyncRejected('bad_product');
+    final p = Product.fromJson(raw.cast<String, dynamic>());
+    if (p.nameAr.trim().isEmpty) throw SyncRejected('bad_product');
+    final codes = <String, bool>{
+      for (final b in (body['barcodes'] as List? ?? const []))
+        if (normalizeBarcode('${(b as Map)['code']}').isNotEmpty)
+          normalizeBarcode('${b['code']}'): b['isGenerated'] == true,
+    };
+    if (codes.isNotEmpty) {
+      final taken = await (db.select(db.productBarcodes)
+            ..where((b) => b.code.isIn(codes.keys) & b.productId.equals(p.id).not()))
+          .get();
+      if (taken.isNotEmpty) throw SyncRejected('duplicate_barcode');
+    }
+    final fields = ProductsCompanion(
+      nameAr: Value(p.nameAr),
+      nameFr: Value(p.nameFr),
+      unit: Value(p.unit),
+      minStock: Value(p.minStock),
+      marginPercent: Value(p.marginPercent),
+      tracksExpiry: Value(p.tracksExpiry),
+      expiryAlertDays: Value(p.expiryAlertDays),
+      archived: Value(p.archived),
+      updatedAt: Value(DateTime.now()),
+    );
+    final n = await (db.update(db.products)..where((x) => x.id.equals(p.id))).write(fields);
+    if (n == 0) {
+      await db.into(db.products).insert(fields.copyWith(
+          id: Value(p.id), createdAt: Value(p.createdAt), deviceId: Value(fromDevice)));
+    }
+    // Barcodes typed on the phone replace the old ones; generated ones stay.
+    await (db.delete(db.productBarcodes)
+          ..where((b) =>
+              b.productId.equals(p.id) &
+              b.isGenerated.equals(false) &
+              b.code.isIn(codes.keys).not()))
+        .go();
+    for (final e in codes.entries) {
+      await db.into(db.productBarcodes).insert(
+          ProductBarcodesCompanion.insert(
+              code: e.key, productId: p.id, isGenerated: Value(e.value), deviceId: Value(fromDevice)),
+          mode: InsertMode.insertOrIgnore);
+    }
+    final prices = (body['prices'] as Map? ?? const {}).cast<String, dynamic>();
+    await (db.delete(db.productPrices)..where((x) => x.productId.equals(p.id))).go();
+    for (final e in prices.entries) {
+      if (!PriceTier.values.any((t) => t.name == e.key) || e.value is! num) continue;
+      await db.into(db.productPrices).insert(ProductPricesCompanion.insert(
+          productId: p.id, tier: e.key, priceCentimes: (e.value as num).toInt()));
+    }
+  }
+
+  Future<void> _applyAdjust(String opId, Map<String, dynamic> body, String fromDevice) async {
+    final raw = body['movement'];
+    if (raw is! Map) throw SyncRejected('bad_movement');
+    final m = StockMovement.fromJson(raw.cast<String, dynamic>());
+    if (m.qty == 0 || m.kind != 'adjust' || m.refId != opId) {
+      throw SyncRejected('bad_movement');
+    }
+    await _knownProduct(m.productId);
+    final clean = m.copyWith(batchId: const Value(null));
+    if (m.qty < 0) {
+      await _insertOut(clean, fromDevice);
+    } else {
+      await db.into(db.stockMovements).insert(clean.copyWith(deviceId: fromDevice));
+    }
+    await (db.update(db.products)..where((x) => x.id.equals(m.productId)))
+        .write(ProductsCompanion(updatedAt: Value(DateTime.now())));
+  }
+
+  /// A count made on a phone: the shelf had `countedQty` at the count's
+  /// time. The correction is computed against the computer's stock at that
+  /// same moment (sales sent before it are included).
+  Future<void> _applyCount(String opId, Map<String, dynamic> body, String fromDevice) async {
+    final raw = body['count'];
+    if (raw is! Map) throw SyncRejected('bad_count');
+    final c = StockCount.fromJson(raw.cast<String, dynamic>());
+    if (c.id != opId || c.countedQty < 0) throw SyncRejected('bad_count');
+    await _knownProduct(c.productId);
+    final inv = InventoryService(db);
+    await inv.applyCount(
+      id: c.id,
+      productId: c.productId,
+      countedQty: c.countedQty,
+      expectedQty: await inv.stockAt(c.productId, c.at),
+      at: c.at,
+      note: c.note,
+      deviceId: fromDevice,
+      movementId: body['movementId'] as String?,
+    );
+  }
 
   /// Changes whenever anything the phone copies changes.
   Future<String> revision() async {

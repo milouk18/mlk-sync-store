@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'inventory/inventory_page.dart';
 import 'locale_controller.dart';
 import 'products/product_list_page.dart';
 import 'purchases/purchase_page.dart';
@@ -77,7 +78,7 @@ class AppShell extends StatefulWidget {
 /// Stable key of each place in the app. The highlighted tab and the page
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
-enum Dest { sale, products, purchases, suppliers, invoices, link }
+enum Dest { sale, products, inventory, purchases, suppliers, invoices, link }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
@@ -104,6 +105,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) ServicesScope.of(context).client?.kick();
   }
 
+  /// Narrow screen: the inventory opens from the top bar.
+  void _openInventory() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (c) => Scaffold(
+          appBar: AppBar(title: Text(AppLocalizations.of(c)['navInventory'])),
+          body: const InventoryPage())));
+
   /// Phone, narrow screen: the link screen opens from the top bar.
   void _openLink() => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (c) => Scaffold(
@@ -118,6 +125,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final all = <(Dest, IconData, String)>[
       (Dest.sale, Icons.point_of_sale, t.navSale),
       (Dest.products, Icons.inventory_2_outlined, t.navProducts),
+      (Dest.inventory, Icons.fact_check_outlined, t['navInventory']),
       (Dest.purchases, Icons.receipt_long_outlined, t.navPurchases),
       (Dest.suppliers, Icons.local_shipping_outlined, t.navSuppliers),
       (Dest.invoices, Icons.history, t['navInvoices']),
@@ -149,6 +157,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (!onSale)
           switch (shown) {
             Dest.products => const ProductListPage(),
+            Dest.inventory => const InventoryPage(),
             Dest.purchases => purchases,
             Dest.suppliers => const SupplierPage(),
             Dest.invoices => const InvoicesPage(),
@@ -164,9 +173,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
     return LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 840;
-      // On a phone's bottom bar the link screen lives in the top bar.
-      final items =
-          wide || client == null ? all : all.where((i) => i.$1 != Dest.link).toList();
+      // On a phone's bottom bar the link screen and the inventory live in
+      // the top bar (a bottom bar holds five places at most).
+      final items = wide
+          ? all
+          : all
+              .where((i) =>
+                  i.$1 != Dest.inventory && (client == null || i.$1 != Dest.link))
+              .toList();
       // The current place is not in this layout (the link screen when the
       // window gets narrow): show «البيع» and highlight it, and stay there.
       if (!items.any((i) => i.$1 == current)) current = Dest.sale;
@@ -247,6 +261,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
           ]),
           actions: [
+            IconButton(
+                key: const Key('openInventory'),
+                tooltip: t['navInventory'],
+                onPressed: _openInventory,
+                icon: const Icon(Icons.fact_check_outlined)),
             if (client != null)
               ValueListenableBuilder(
                 valueListenable: client.status,

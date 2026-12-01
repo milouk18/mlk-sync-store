@@ -6,6 +6,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/database.dart';
+import '../domain/period.dart';
+import '../services/inventory_service.dart';
 import 'hub_identity.dart';
 import 'protocol.dart';
 import 'sync_store.dart';
@@ -41,8 +43,8 @@ class SyncServer {
   /// Bumped when a phone pairs, is unlinked, or is seen: the screen listens.
   final changes = ValueNotifier<int>(0);
 
-  /// Test only: after saving a phone's sales, cut the connection instead
-  /// of answering (simulates a lost confirmation).
+  /// Test only: after saving a phone's sales or changes, cut the
+  /// connection instead of answering (simulates a lost confirmation).
   @visibleForTesting
   int dropAcksAfterSave = 0;
 
@@ -149,6 +151,12 @@ class SyncServer {
         return await _json(req, 200, {'hubId': identity!.hubId, 'time': DateTime.now().toIso8601String()});
       }
       if (req.method == 'POST' && path == '/v1/sales') return await _sales(req, device);
+      if (req.method == 'POST' && path == '/v1/ops') return await _ops(req, device);
+      if (req.method == 'GET' && path == '/v1/inventory') {
+        final period = Period.fromQuery(req.uri.queryParameters);
+        if (period == null) return await _json(req, 400, {'error': 'bad_period'});
+        return await _json(req, 200, (await InventoryService(db).report(period)).toJson());
+      }
       if (req.method == 'GET' && path == '/v1/snapshot') {
         final rev = await store.revision();
         if (req.uri.queryParameters['since'] == rev) {
@@ -237,13 +245,35 @@ class SyncServer {
         results.add({'saleId': id, 'status': 'rejected', 'error': e.code});
       }
     }
-    if (dropAcksAfterSave > 0) {
-      dropAcksAfterSave--;
-      final s = await req.response.detachSocket(writeHeaders: false);
-      s.destroy();
-      return;
-    }
+    if (await _dropAck(req)) return;
     return _json(req, 200, {'results': results});
+  }
+
+  /// Product and stock changes made on a phone (add, edit, archive, in/out,
+  /// physical count), each saved once.
+  Future<void> _ops(HttpRequest req, PairedDevice device) async {
+    final b = await _body(req);
+    final results = <Map<String, dynamic>>[];
+    for (final raw in (b['ops'] as List? ?? const [])) {
+      final op = (raw as Map).cast<String, dynamic>();
+      final id = '${op['id']}';
+      try {
+        results.add({'id': id, 'status': await store.applyOp(op, device.id)});
+      } on SyncRejected catch (e) {
+        results.add({'id': id, 'status': 'rejected', 'error': e.code});
+      }
+    }
+    if (results.any((r) => r['status'] == 'saved')) changes.value++;
+    if (await _dropAck(req)) return;
+    return _json(req, 200, {'results': results});
+  }
+
+  Future<bool> _dropAck(HttpRequest req) async {
+    if (dropAcksAfterSave <= 0) return false;
+    dropAcksAfterSave--;
+    final s = await req.response.detachSocket(writeHeaders: false);
+    s.destroy();
+    return true;
   }
 
   Future<void> _json(HttpRequest req, int status, Object body) async {

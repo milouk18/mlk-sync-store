@@ -98,16 +98,38 @@ class ProductView {
   }
 }
 
+/// Setting: block of internal barcodes of this device (0 on the computer).
+/// A linked phone gets its own block so a code it generates never equals
+/// one generated on the computer.
+const barcodeBlockKey = 'barcode.block';
+
 class CatalogService {
-  CatalogService(this.db);
+  CatalogService(this.db, {this.onProductChanged, this.onCommitted});
   final AppDatabase db;
+
+  /// Runs inside the change's transaction (a linked phone queues the
+  /// product for the shop computer here).
+  final Future<void> Function(String productId)? onProductChanged;
+
+  /// Runs after a change was saved (a linked phone syncs right away).
+  final void Function()? onCommitted;
+
+  Future<T> _change<T>(String Function(T) productOf, Future<T> Function() body) async {
+    final r = await db.transaction(() async {
+      final v = await body();
+      await onProductChanged?.call(productOf(v));
+      return v;
+    });
+    onCommitted?.call();
+    return r;
+  }
 
   // ---------------------------------------------------------------- products
 
   Future<String> saveProduct(ProductInput input) {
-    return db.transaction(() async {
+    return _change<String>((id) => id, () async {
       final id = input.id ?? newId();
-      final codes = input.barcodes.map((c) => c.trim()).where((c) => c.isNotEmpty).toSet();
+      final codes = input.barcodes.map(normalizeBarcode).where((c) => c.isNotEmpty).toSet();
 
       if (codes.isNotEmpty) {
         final taken = await (db.select(db.productBarcodes)
@@ -195,30 +217,55 @@ class CatalogService {
   }
 
   /// Products whose name contains [query] or whose barcode starts with it.
-  Future<List<ProductView>> searchProducts(String query, {int limit = 100}) async {
+  /// Archived products only when [includeArchived] (or [onlyArchived]).
+  Future<List<ProductView>> searchProducts(String query,
+      {int limit = 100, bool includeArchived = false, bool onlyArchived = false}) async {
     final q = query.trim();
     final ids = <String>{};
+    Expression<bool> visible($ProductsTable p) => onlyArchived
+        ? p.archived.equals(true)
+        : includeArchived
+            ? const Constant(true)
+            : p.archived.equals(false);
     final byName = db.select(db.products)
-      ..where((p) => p.nameAr.like('%$q%') | p.nameFr.like('%$q%'))
+      ..where((p) => (p.nameAr.like('%$q%') | p.nameFr.like('%$q%')) & visible(p))
       ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
       ..limit(limit);
     ids.addAll((await byName.get()).map((p) => p.id));
-    if (q.isNotEmpty) {
-      final codes = await (db.select(db.productBarcodes)
-            ..where((b) => b.code.like('$q%'))
+    final code = normalizeBarcode(q);
+    if (code.isNotEmpty) {
+      final codes = await (db.select(db.productBarcodes).join([
+        innerJoin(db.products, db.products.id.equalsExp(db.productBarcodes.productId)),
+      ])
+            ..where(db.productBarcodes.code.like('$code%') & visible(db.products))
             ..limit(limit))
           .get();
-      ids.addAll(codes.map((b) => b.productId));
+      ids.addAll(codes.map((r) => r.readTable(db.productBarcodes).productId));
     }
     return [for (final id in ids.take(limit)) await productView(id)];
   }
 
+  /// The product with this barcode, whatever way it was typed or scanned
+  /// (Arabic digits, Enter at the end, UPC-A / EAN-13). Archived products
+  /// are found too: the caller decides (the sale screen refuses them).
   Future<ProductView?> findByBarcode(String code) async {
-    final row = await (db.select(db.productBarcodes)
-          ..where((b) => b.code.equals(code.trim())))
-        .getSingleOrNull();
-    return row == null ? null : productView(row.productId);
+    final variants = barcodeVariants(code);
+    if (variants.isEmpty) return null;
+    final rows = await (db.select(db.productBarcodes)
+          ..where((b) => b.code.isIn(variants))
+          ..limit(1))
+        .get();
+    return rows.isEmpty ? null : productView(rows.first.productId);
   }
+
+  /// Hides the product from sale and lists (history is kept), or shows it again.
+  Future<void> setArchived(String productId, bool archived) =>
+      _change<String>((id) => id, () async {
+        final n = await (db.update(db.products)..where((p) => p.id.equals(productId)))
+            .write(ProductsCompanion(archived: Value(archived), updatedAt: Value(DateTime.now())));
+        if (n == 0) throw ProductNotFoundException(productId);
+        return productId;
+      });
 
   /// Stock on hand = sum of all stock movements (can be negative).
   Future<int> stockOf(String productId) async {
@@ -231,11 +278,12 @@ class CatalogService {
 
   /// Gives the product an internal EAN-13 (prefix 20) and returns it.
   Future<String> generateBarcode(String productId) {
-    return db.transaction(() async {
+    return _change<String>((_) => productId, () async {
       var seq = int.tryParse(await db.readSetting('barcodeSeq') ?? '') ?? 0;
+      final block = int.tryParse(await db.readSetting(barcodeBlockKey) ?? '') ?? 0;
       while (true) {
         seq++;
-        final code = nextInternalEan13(seq: seq);
+        final code = nextInternalEan13(seq: block * 10000000 + seq);
         final exists = await (db.select(db.productBarcodes)
               ..where((b) => b.code.equals(code)))
             .getSingleOrNull();
@@ -246,6 +294,8 @@ class CatalogService {
               isGenerated: const Value(true),
             ));
         await db.writeSetting('barcodeSeq', '$seq');
+        await (db.update(db.products)..where((p) => p.id.equals(productId)))
+            .write(ProductsCompanion(updatedAt: Value(DateTime.now())));
         return code;
       }
     });

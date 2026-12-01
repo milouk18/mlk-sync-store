@@ -4,6 +4,7 @@ import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 
 /// Create a product, or edit [view] when given.
@@ -105,7 +106,19 @@ class _ProductEditPageState extends State<ProductEditPage> {
           Wrap(spacing: 12, runSpacing: 12, children: [
             field(nameAr, t['name'], required: true, width: 400),
             field(nameFr, t['nameFr'], width: 400),
-            field(barcode, t['barcode']),
+            SizedBox(
+              width: 260,
+              child: TextFormField(
+                key: const Key('barcodeField'),
+                controller: barcode,
+                decoration: InputDecoration(
+                  labelText: t['barcode'],
+                  suffixIcon: cameraScanAvailable
+                      ? ScanBarcodeButton(onCode: (c) => setState(() => barcode.text = c))
+                      : null,
+                ),
+              ),
+            ),
             field(unit, t['unit'], width: 160),
             field(minStock, t['minStock'], type: TextInputType.number, width: 160),
             field(margin, t['margin'], type: money, width: 160),

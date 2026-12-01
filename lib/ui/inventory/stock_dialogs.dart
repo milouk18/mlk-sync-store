@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/inventory_service.dart';
 import '../common.dart';
 import '../services_scope.dart';
 
@@ -96,9 +97,13 @@ Future<bool> showCountDialog(BuildContext context,
   if (ok != true || n == null || n < 0 || !context.mounted) return false;
   final c = await ServicesScope.of(context).inventory.recordCount(productId, n);
   if (context.mounted) {
-    context.toast(c.delta == 0
-        ? t['countMatches']
-        : '${t['countApplied']}: ${c.delta > 0 ? '+' : ''}${c.delta}');
+    context.toast(switch (c.status) {
+      CountStatus.waiting => '${t['countDraftSaved']}: ${c.waitingFor.join('، ')}',
+      CountStatus.recount => t['countNeedsRecount'],
+      _ => c.delta == 0
+          ? t['countMatches']
+          : '${t['countApplied']}: ${c.delta > 0 ? '+' : ''}${c.delta}',
+    });
   }
   return true;
 }

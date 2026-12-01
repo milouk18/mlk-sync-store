@@ -27,6 +27,9 @@ class InventoryPage extends StatefulWidget {
 class _InventoryPageState extends State<InventoryPage> {
   late Period period = Period.monthOf(widget.now ?? DateTime.now());
   InventoryReport? report;
+
+  /// Counts not approved yet (this device's database).
+  List<CountDraft> drafts = const [];
   bool loading = true;
 
   /// Linked phone, computer not reachable: figures of this phone only.
@@ -38,13 +41,18 @@ class _InventoryPageState extends State<InventoryPage> {
   void initState() {
     super.initState();
     _load();
+    // Computer: a phone that syncs may approve a draft.
+    _hub?.changes.addListener(_load);
   }
 
   @override
   void dispose() {
+    _hub?.changes.removeListener(_load);
     search.dispose();
     super.dispose();
   }
+
+  late final _hub = ServicesScope.of(context).hub;
 
   Future<void> _load() async {
     if (report != null) setState(() => loading = true);
@@ -62,12 +70,59 @@ class _InventoryPageState extends State<InventoryPage> {
     } else {
       r = await s.inventory.report(period);
     }
+    final d = await s.inventory.drafts();
     if (!mounted) return;
     setState(() {
       report = r;
+      drafts = d;
       localOnly = local;
       loading = false;
     });
+  }
+
+  Widget _draft(CountDraft d) {
+    final t = context.t;
+    final recount = d.count.status == CountStatus.recount;
+    return Card(
+      key: Key('draft-${d.count.productId}'),
+      color: recount ? const Color(0xFFFFF1E6) : const Color(0xFFFFF8DC),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${d.productName} — ${t['countedQty']}: ${d.count.countedQty}',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(recount
+              ? t['countNeedsRecount']
+              : '${t['countWaitingFor']}: ${d.waitingFor.join('، ')}'),
+          Wrap(spacing: 8, children: [
+            if (recount)
+              TextButton.icon(
+                key: Key('recount-${d.count.productId}'),
+                onPressed: () async {
+                  final stock =
+                      await ServicesScope.of(context).catalog.stockOf(d.count.productId);
+                  if (!mounted) return;
+                  if (await showCountDialog(context,
+                      productId: d.count.productId, productName: d.productName, stock: stock)) {
+                    _load();
+                  }
+                },
+                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                label: Text(t['recountNow']),
+              ),
+            TextButton(
+              onPressed: () async {
+                await ServicesScope.of(context).inventory.cancelDraft(d.count.id);
+                _load();
+              },
+              child: Text(t['cancelDraft']),
+            ),
+          ]),
+        ]),
+      ),
+    );
   }
 
   Future<void> _setKind(PeriodKind k) async {
@@ -200,6 +255,13 @@ class _InventoryPageState extends State<InventoryPage> {
           },
         ),
         const SizedBox(height: 12),
+        if (drafts.isNotEmpty) ...[
+          Text(t['countDrafts'],
+              style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.danger)),
+          const SizedBox(height: 6),
+          for (final d in drafts) _draft(d),
+          const SizedBox(height: 8),
+        ],
         if (report != null)
           Text(
               '${t['productsCount']}: ${lines.length} • ${t['countsInPeriod']}: ${report!.countsInPeriod}',

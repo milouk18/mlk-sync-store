@@ -197,6 +197,14 @@ class StockCounts extends Table with SyncColumns {
   DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
   TextColumn get note => text().nullable()();
 
+  /// approved (stock corrected), waiting (draft: a linked phone may still
+  /// have sales from before the count), recount (a phone sale is too close
+  /// to the count to know if it was counted), superseded or cancelled.
+  TextColumn get status => text().withDefault(const Constant('approved'))();
+
+  /// Waiting draft: ids of the phones it waits for, comma separated.
+  TextColumn get waitingFor => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -267,6 +275,13 @@ class PairedDevices extends Table {
   DateTimeColumn get pairedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get lastSeenAt => dateTime().nullable()();
 
+  /// Computer clock − phone clock, measured on each request (ms).
+  IntColumn get clockOffsetMs => integer().nullable()();
+
+  /// Computer time up to which this phone has sent everything it recorded
+  /// (it said so with nothing left waiting).
+  DateTimeColumn get completeUntil => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -311,7 +326,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -330,6 +345,21 @@ class AppDatabase extends _$AppDatabase {
             }
             for (final t in <TableInfo>[stockCounts, syncOps, appliedOps]) {
               if (!await _hasTable(t.actualTableName)) await m.createTable(t);
+            }
+          }
+          // v4: count drafts, phone clock and «sent everything until».
+          if (from < 4) {
+            if (!await _hasColumn('stock_counts', 'status')) {
+              await m.addColumn(stockCounts, stockCounts.status);
+            }
+            if (!await _hasColumn('stock_counts', 'waiting_for')) {
+              await m.addColumn(stockCounts, stockCounts.waitingFor);
+            }
+            if (!await _hasColumn('paired_devices', 'clock_offset_ms')) {
+              await m.addColumn(pairedDevices, pairedDevices.clockOffsetMs);
+            }
+            if (!await _hasColumn('paired_devices', 'complete_until')) {
+              await m.addColumn(pairedDevices, pairedDevices.completeUntil);
             }
           }
         },

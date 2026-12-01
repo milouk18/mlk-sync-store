@@ -5,8 +5,12 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 /// Version of the phone ⇄ computer protocol. Both sides must match.
-const syncProtocol = 2;
+const syncProtocol = 3;
 const protocolHeader = 'x-mlk-protocol';
+
+/// The phone's clock when it sent the request (ms since epoch): the
+/// computer measures how far the phone's clock is from its own.
+const clockHeader = 'x-mlk-clock';
 
 /// TCP port the shop computer listens on (another one is picked if busy).
 const defaultHubPort = 47321;

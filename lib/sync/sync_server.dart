@@ -81,6 +81,8 @@ class SyncServer {
       _http = await HttpServer.bindSecure(InternetAddress.anyIPv4, 0, ctx);
     }
     if (port == null) await db.writeSetting('hub.port', '${_http!.port}');
+    // Drafts whose phone was unlinked while the computer was off.
+    await InventoryService(db).settleDrafts();
     _http!.listen((r) => unawaited(_handle(r)));
     if (discovery) unawaited(_startDiscovery());
   }
@@ -123,6 +125,8 @@ class SyncServer {
 
   Future<void> unlink(String deviceId) async {
     await (db.delete(db.pairedDevices)..where((d) => d.id.equals(deviceId))).go();
+    // Count drafts no longer wait for this phone.
+    await InventoryService(db).settleDrafts();
     changes.value++;
   }
 
@@ -150,8 +154,18 @@ class SyncServer {
       if (req.method == 'GET' && path == '/v1/ping') {
         return await _json(req, 200, {'hubId': identity!.hubId, 'time': DateTime.now().toIso8601String()});
       }
-      if (req.method == 'POST' && path == '/v1/sales') return await _sales(req, device);
-      if (req.method == 'POST' && path == '/v1/ops') return await _ops(req, device);
+      final offset = await _clockOffset(req, device);
+      if (req.method == 'POST' && path == '/v1/sales') return await _sales(req, device, offset);
+      if (req.method == 'POST' && path == '/v1/ops') return await _ops(req, device, offset);
+      if (req.method == 'POST' && path == '/v1/done') {
+        final b = await _body(req);
+        final ms = b['checkedAt'];
+        if (ms is! int) return await _json(req, 400, {'error': 'bad_request'});
+        final n = await store.phoneComplete(
+            device.id, DateTime.fromMillisecondsSinceEpoch(ms), offset);
+        if (n > 0) changes.value++;
+        return await _json(req, 200, {'settled': n});
+      }
       if (req.method == 'GET' && path == '/v1/inventory') {
         final period = Period.fromQuery(req.uri.queryParameters);
         if (period == null) return await _json(req, 400, {'error': 'bad_period'});
@@ -233,14 +247,29 @@ class SyncServer {
     return d;
   }
 
-  Future<void> _sales(HttpRequest req, PairedDevice device) async {
+  /// Computer clock − phone clock for this request, kept for the phone.
+  Future<Duration> _clockOffset(HttpRequest req, PairedDevice device) async {
+    final ms = int.tryParse(req.headers.value(clockHeader) ?? '');
+    if (ms == null) return Duration(milliseconds: device.clockOffsetMs ?? 0);
+    final offset = DateTime.now().millisecondsSinceEpoch - ms;
+    if (device.clockOffsetMs == null || (device.clockOffsetMs! - offset).abs() > 1000) {
+      await (db.update(db.pairedDevices)..where((d) => d.id.equals(device.id)))
+          .write(PairedDevicesCompanion(clockOffsetMs: Value(offset)));
+    }
+    return Duration(milliseconds: offset);
+  }
+
+  Future<void> _sales(HttpRequest req, PairedDevice device, Duration offset) async {
     final b = await _body(req);
     final results = <Map<String, dynamic>>[];
     for (final raw in (b['sales'] as List? ?? const [])) {
       final p = (raw as Map).cast<String, dynamic>();
       final id = '${(p['sale'] as Map?)?['id']}';
       try {
-        results.add({'saleId': id, 'status': await store.applySale(p, device.id)});
+        results.add({
+          'saleId': id,
+          'status': await store.applySale(p, device.id, clockOffset: offset)
+        });
       } on SyncRejected catch (e) {
         results.add({'saleId': id, 'status': 'rejected', 'error': e.code});
       }
@@ -251,14 +280,14 @@ class SyncServer {
 
   /// Product and stock changes made on a phone (add, edit, archive, in/out,
   /// physical count), each saved once.
-  Future<void> _ops(HttpRequest req, PairedDevice device) async {
+  Future<void> _ops(HttpRequest req, PairedDevice device, Duration offset) async {
     final b = await _body(req);
     final results = <Map<String, dynamic>>[];
     for (final raw in (b['ops'] as List? ?? const [])) {
       final op = (raw as Map).cast<String, dynamic>();
       final id = '${op['id']}';
       try {
-        results.add({'id': id, 'status': await store.applyOp(op, device.id)});
+        results.add({'id': id, 'status': await store.applyOp(op, device.id, clockOffset: offset)});
       } on SyncRejected catch (e) {
         results.add({'id': id, 'status': 'rejected', 'error': e.code});
       }

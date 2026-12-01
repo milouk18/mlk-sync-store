@@ -53,6 +53,13 @@ const inventoryStrings = <String, Map<String, String>>{
     'r_bad_movement': 'عملية مخزون غير صالحة',
     'r_bad_count': 'جرد غير صالح',
     'r_bad_product': 'منتج غير صالح',
+    'countDrafts': 'جرد بانتظار الاعتماد',
+    'countDraftSaved': 'حُفظ الجرد كمسودة بانتظار مزامنة',
+    'countWaitingFor': 'بانتظار مزامنة الهاتف',
+    'countNeedsRecount':
+        'بيع من الهاتف قريب جدًا من وقت الجرد، ولا يُعرف هل شمله العدّ: أعد عدّ هذا الصنف.',
+    'recountNow': 'إعادة العدّ',
+    'cancelDraft': 'إلغاء المسودة',
   },
   'fr': {
     'navInventory': 'Inventaire',
@@ -106,5 +113,12 @@ const inventoryStrings = <String, Map<String, String>>{
     'r_bad_movement': 'mouvement de stock invalide',
     'r_bad_count': 'comptage invalide',
     'r_bad_product': 'produit invalide',
+    'countDrafts': 'Comptages en attente',
+    'countDraftSaved': 'Comptage gardé en brouillon, en attente de la synchronisation de',
+    'countWaitingFor': 'En attente du téléphone',
+    'countNeedsRecount':
+        'Une vente du téléphone est trop proche de l\'heure du comptage : recomptez ce produit.',
+    'recountNow': 'Recompter',
+    'cancelDraft': 'Annuler le brouillon',
   },
 };

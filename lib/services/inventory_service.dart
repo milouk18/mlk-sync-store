@@ -117,12 +117,55 @@ class InventoryReport {
 
 /// What a stock change produced (ids to queue for the shop computer).
 class StockChange {
-  const StockChange(this.opId, this.productId, this.delta);
+  const StockChange(this.opId, this.productId, this.delta,
+      {this.status = CountStatus.approved, this.waitingFor = const []});
 
   /// Id of the count / adjustment (also the movement's refId).
   final String opId;
   final String productId;
   final int delta;
+
+  /// Counts only: approved, waiting (draft) or recount.
+  final String status;
+
+  /// Draft: names of the phones it waits for.
+  final List<String> waitingFor;
+}
+
+abstract final class CountStatus {
+  static const approved = 'approved';
+
+  /// Draft: a linked phone may still hold sales made before the count.
+  static const waiting = 'waiting';
+
+  /// A phone sale is too close to the count time to know whether the
+  /// counted quantity included it: the product must be counted again.
+  static const recount = 'recount';
+  static const superseded = 'superseded';
+  static const cancelled = 'cancelled';
+  static const open = [waiting, recount];
+}
+
+/// A count not approved yet, as shown to the owner.
+class CountDraft {
+  const CountDraft(this.count, this.productName, this.waitingFor);
+  final StockCount count;
+  final String productName;
+
+  /// Names of the phones that still have to sync.
+  final List<String> waitingFor;
+}
+
+/// Settings (seconds) of how counts are matched with phone sales.
+abstract final class CountSettings {
+  /// A phone sale this long before the count (or less) may or may not have
+  /// been on the shelf when it was counted.
+  static const windowKey = 'inventory.countWindowSec';
+  static const windowDefault = 120;
+
+  /// Error allowed on the phone's clock after correction.
+  static const marginKey = 'inventory.clockMarginSec';
+  static const marginDefault = 5;
 }
 
 /// Manual stock in/out, physical counts, and the inventory report.
@@ -181,9 +224,11 @@ class InventoryService {
     return r;
   }
 
-  /// Approves a physical count: the shelf has [countedQty]. The difference
-  /// with the software's stock is written as one `count` movement, and the
-  /// count is kept for the inventory history.
+  /// A physical count: the shelf has [countedQty] at [at] (now). The
+  /// difference with the software's stock at that moment becomes one
+  /// `count` movement. On the shop computer, while a linked phone may
+  /// still hold sales made before the count, the count is kept as a draft
+  /// (stock unchanged) and approved by [settleDrafts] once they arrived.
   Future<StockChange> recordCount(String productId, int countedQty,
       {String? note, DateTime? at}) async {
     if (countedQty < 0) {
@@ -191,58 +236,170 @@ class InventoryService {
     }
     final r = await db.transaction(() async {
       await _exists(productId);
-      final when = at ?? DateTime.now();
-      final expected = await stockAt(productId, at == null ? null : when);
-      final c = await applyCount(
+      final c = await submitCount(
           id: newId(), productId: productId, countedQty: countedQty,
-          expectedQty: expected, at: when, note: note);
+          at: at ?? DateTime.now(), note: note);
       await onStockOp?.call('stock_count', c.id, productId);
-      return StockChange(c.id, productId, c.deltaQty);
+      return StockChange(c.id, productId, c.deltaQty,
+          status: c.status, waitingFor: await _names(_ids(c.waitingFor)));
     });
     onCommitted?.call();
     return r;
   }
 
-  /// Writes a count whose expected stock is already known (also used by
-  /// the computer for counts made on a phone). Call inside a transaction.
-  Future<StockCount> applyCount({
+  Future<int> _seconds(String key, int def) async =>
+      int.tryParse(await db.readSetting(key) ?? '') ?? def;
+
+  static List<String> _ids(String? csv) =>
+      (csv ?? '').split(',').where((x) => x.isNotEmpty).toList();
+
+  Future<List<String>> _names(List<String> deviceIds) async {
+    if (deviceIds.isEmpty) return const [];
+    final rows = await (db.select(db.pairedDevices)..where((d) => d.id.isIn(deviceIds))).get();
+    return [for (final r in rows) r.name];
+  }
+
+  /// Linked phones (except [except]) that have not yet confirmed sending
+  /// everything they recorded up to [at] (+ clock margin).
+  Future<List<String>> _phonesBehind(DateTime at, {String? except}) async {
+    final margin = Duration(seconds: await _seconds(CountSettings.marginKey, CountSettings.marginDefault));
+    final until = at.add(margin);
+    final rows = await db.select(db.pairedDevices).get();
+    return [
+      for (final d in rows)
+        if (d.id != except && (d.completeUntil == null || d.completeUntil!.isBefore(until))) d.id
+    ];
+  }
+
+  /// Saves a count (also used by the computer for counts made on a phone,
+  /// with [fromDevice] = that phone). Call inside a transaction.
+  Future<StockCount> submitCount({
     required String id,
     required String productId,
     required int countedQty,
-    required int expectedQty,
     required DateTime at,
     String? note,
     String deviceId = 'local',
+    String? fromDevice,
     String? movementId,
   }) async {
-    final delta = countedQty - expectedQty;
+    // A new count of the product replaces its drafts.
+    await (db.update(db.stockCounts)
+          ..where((c) => c.productId.equals(productId) & c.status.isIn(CountStatus.open)))
+        .write(const StockCountsCompanion(status: Value(CountStatus.superseded)));
+    final behind = await _phonesBehind(at, except: fromDevice);
     final count = StockCount(
       id: id,
       productId: productId,
       countedQty: countedQty,
-      expectedQty: expectedQty,
-      deltaQty: delta,
+      expectedQty: await stockAt(productId, at),
+      deltaQty: 0,
       at: at,
       note: note,
+      status: CountStatus.waiting,
+      waitingFor: behind.join(','),
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       deviceId: deviceId,
     );
     await db.into(db.stockCounts).insert(count);
+    if (behind.isNotEmpty) return count;
+    return _finalize(count, movementId: movementId);
+  }
+
+  /// Approves the count, or asks for a recount when a phone sale or out
+  /// is so close to the count time that nobody can tell if it was counted.
+  Future<StockCount> _finalize(StockCount c, {String? movementId}) async {
+    final window = Duration(seconds: await _seconds(CountSettings.windowKey, CountSettings.windowDefault));
+    final margin = Duration(seconds: await _seconds(CountSettings.marginKey, CountSettings.marginDefault));
+    final m = db.stockMovements;
+    final close = await (db.select(m)
+          ..where((x) =>
+              x.productId.equals(c.productId) &
+              x.kind.isIn(const ['sale', 'adjust']) &
+              x.deviceId.isNotIn(['local', c.deviceId]) &
+              x.at.isBiggerOrEqualValue(c.at.subtract(window + margin)) &
+              x.at.isSmallerOrEqualValue(c.at.add(margin)))
+          ..limit(1))
+        .get();
+    if (close.isNotEmpty) {
+      await (db.update(db.stockCounts)..where((x) => x.id.equals(c.id))).write(
+          StockCountsCompanion(
+              status: const Value(CountStatus.recount),
+              waitingFor: const Value(null),
+              updatedAt: Value(DateTime.now())));
+      return c.copyWith(status: CountStatus.recount, waitingFor: const Value(null));
+    }
+    final expected = await stockAt(c.productId, c.at);
+    final delta = c.countedQty - expected;
     if (delta != 0) {
       await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
             id: Value(movementId ?? newId()),
-            productId: productId,
+            productId: c.productId,
             qty: delta,
             kind: 'count',
-            refId: Value(id),
-            at: Value(at),
-            deviceId: Value(deviceId),
+            refId: Value(c.id),
+            at: Value(c.at),
+            deviceId: Value(c.deviceId),
           ));
     }
-    await _touch(productId);
-    return count;
+    await (db.update(db.stockCounts)..where((x) => x.id.equals(c.id))).write(StockCountsCompanion(
+        expectedQty: Value(expected),
+        deltaQty: Value(delta),
+        status: const Value(CountStatus.approved),
+        waitingFor: const Value(null),
+        updatedAt: Value(DateTime.now())));
+    await _touch(c.productId);
+    return c.copyWith(
+        expectedQty: expected,
+        deltaQty: delta,
+        status: CountStatus.approved,
+        waitingFor: const Value(null));
   }
+
+  /// Approves the drafts whose phones have now sent everything (called
+  /// when a phone says so, when a phone is unlinked, and at start).
+  /// Returns how many drafts changed.
+  Future<int> settleDrafts() => db.transaction(() async {
+        final drafts = await (db.select(db.stockCounts)
+              ..where((c) => c.status.equals(CountStatus.waiting))
+              ..orderBy([(c) => OrderingTerm.asc(c.at)]))
+            .get();
+        var changed = 0;
+        for (final c in drafts) {
+          final behind = await _phonesBehind(c.at, except: c.deviceId);
+          if (behind.isEmpty) {
+            await _finalize(c);
+            changed++;
+          } else if (behind.join(',') != c.waitingFor) {
+            await (db.update(db.stockCounts)..where((x) => x.id.equals(c.id)))
+                .write(StockCountsCompanion(waitingFor: Value(behind.join(','))));
+            changed++;
+          }
+        }
+        return changed;
+      });
+
+  /// Drafts and recount requests, oldest first, with the phones awaited.
+  Future<List<CountDraft>> drafts() async {
+    final rows = await (db.select(db.stockCounts).join([
+      innerJoin(db.products, db.products.id.equalsExp(db.stockCounts.productId)),
+    ])
+          ..where(db.stockCounts.status.isIn(CountStatus.open))
+          ..orderBy([OrderingTerm.asc(db.stockCounts.at)]))
+        .get();
+    return [
+      for (final r in rows)
+        CountDraft(r.readTable(db.stockCounts), r.readTable(db.products).nameAr,
+            await _names(_ids(r.readTable(db.stockCounts).waitingFor))),
+    ];
+  }
+
+  /// The owner drops a draft (the stock stays as it is).
+  Future<void> cancelDraft(String countId) =>
+      (db.update(db.stockCounts)
+            ..where((c) => c.id.equals(countId) & c.status.isIn(CountStatus.open)))
+          .write(const StockCountsCompanion(status: Value(CountStatus.cancelled)));
 
   Future<void> _touch(String productId) =>
       (db.update(db.products)..where((p) => p.id.equals(productId)))
@@ -289,7 +446,8 @@ class InventoryService {
     }
 
     final counts = await (db.select(db.stockCounts)
-          ..where((c) => c.at.isSmallerThanValue(period.to))
+          ..where((c) =>
+              c.at.isSmallerThanValue(period.to) & c.status.equals(CountStatus.approved))
           ..orderBy([(c) => OrderingTerm.asc(c.at)]))
         .get();
     final lastCount = <String, StockCount>{};

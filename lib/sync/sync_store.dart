@@ -411,7 +411,13 @@ class SyncStore {
   /// Saves one sale sent by a phone, all or nothing. Sending the same sale
   /// again returns `duplicate` without writing anything (ids are fixed on
   /// the phone, and are primary keys here).
-  Future<String> applySale(Map<String, dynamic> payload, String fromDevice) =>
+  ///
+  /// [clockOffset] = computer clock − phone clock: the stock movements get
+  /// the computer's time, so they are put in the right order with counts
+  /// typed on the computer even when the phone's clock is wrong (the
+  /// invoice keeps the time printed on the phone).
+  Future<String> applySale(Map<String, dynamic> payload, String fromDevice,
+          {Duration clockOffset = Duration.zero}) =>
       db.transaction(() async {
         final sale = Sale.fromJson((payload['sale'] as Map).cast<String, dynamic>());
         final exists = await (db.select(db.sales)..where((s) => s.id.equals(sale.id)))
@@ -448,7 +454,7 @@ class SyncStore {
           if (m.qty >= 0 || m.kind != 'sale' || m.refId != sale.id) {
             throw SyncRejected('bad_movement');
           }
-          await _insertOut(m, fromDevice);
+          await _insertOut(m.copyWith(at: m.at.add(clockOffset)), fromDevice);
         }
 
         for (final l in lines) {
@@ -503,7 +509,8 @@ class SyncStore {
 
   /// Applies one product or stock change sent by a phone, all or nothing.
   /// The same change sent again returns `duplicate` without writing.
-  Future<String> applyOp(Map<String, dynamic> op, String fromDevice) =>
+  Future<String> applyOp(Map<String, dynamic> op, String fromDevice,
+          {Duration clockOffset = Duration.zero}) =>
       db.transaction(() async {
         final id = '${op['id'] ?? ''}';
         final kind = '${op['kind'] ?? ''}';
@@ -517,9 +524,9 @@ class SyncStore {
           case OpKinds.product:
             await _applyProduct(body, fromDevice);
           case OpKinds.stockAdjust:
-            await _applyAdjust(id, body, fromDevice);
+            await _applyAdjust(id, body, fromDevice, clockOffset);
           case OpKinds.stockCount:
-            await _applyCount(id, body, fromDevice);
+            await _applyCount(id, body, fromDevice, clockOffset);
           default:
             throw SyncRejected('unknown_op');
         }
@@ -588,7 +595,8 @@ class SyncStore {
     }
   }
 
-  Future<void> _applyAdjust(String opId, Map<String, dynamic> body, String fromDevice) async {
+  Future<void> _applyAdjust(
+      String opId, Map<String, dynamic> body, String fromDevice, Duration clockOffset) async {
     final raw = body['movement'];
     if (raw is! Map) throw SyncRejected('bad_movement');
     final m = StockMovement.fromJson(raw.cast<String, dynamic>());
@@ -596,7 +604,7 @@ class SyncStore {
       throw SyncRejected('bad_movement');
     }
     await _knownProduct(m.productId);
-    final clean = m.copyWith(batchId: const Value(null));
+    final clean = m.copyWith(batchId: const Value(null), at: m.at.add(clockOffset));
     if (m.qty < 0) {
       await _insertOut(clean, fromDevice);
     } else {
@@ -607,25 +615,40 @@ class SyncStore {
   }
 
   /// A count made on a phone: the shelf had `countedQty` at the count's
-  /// time. The correction is computed against the computer's stock at that
-  /// same moment (sales sent before it are included).
-  Future<void> _applyCount(String opId, Map<String, dynamic> body, String fromDevice) async {
+  /// time (converted to the computer's clock). The correction is computed
+  /// against the computer's stock at that moment: this phone's own sales
+  /// were sent before it; other phones are waited for (draft).
+  Future<void> _applyCount(String opId, Map<String, dynamic> body, String fromDevice,
+      Duration clockOffset) async {
     final raw = body['count'];
     if (raw is! Map) throw SyncRejected('bad_count');
     final c = StockCount.fromJson(raw.cast<String, dynamic>());
     if (c.id != opId || c.countedQty < 0) throw SyncRejected('bad_count');
     await _knownProduct(c.productId);
-    final inv = InventoryService(db);
-    await inv.applyCount(
+    await InventoryService(db).submitCount(
       id: c.id,
       productId: c.productId,
       countedQty: c.countedQty,
-      expectedQty: await inv.stockAt(c.productId, c.at),
-      at: c.at,
+      at: c.at.add(clockOffset),
       note: c.note,
       deviceId: fromDevice,
+      fromDevice: fromDevice,
       movementId: body['movementId'] as String?,
     );
+  }
+
+  /// A phone said it has sent everything it recorded up to [checkedAt]
+  /// (its clock): count drafts waiting for it may be approved now.
+  Future<int> phoneComplete(String deviceId, DateTime checkedAt, Duration clockOffset) async {
+    final until = checkedAt.add(clockOffset);
+    final d = await (db.select(db.pairedDevices)..where((x) => x.id.equals(deviceId)))
+        .getSingleOrNull();
+    if (d == null) return 0;
+    if (d.completeUntil == null || d.completeUntil!.isBefore(until)) {
+      await (db.update(db.pairedDevices)..where((x) => x.id.equals(deviceId)))
+          .write(PairedDevicesCompanion(completeUntil: Value(until)));
+    }
+    return InventoryService(db).settleDrafts();
   }
 
   /// Changes whenever anything the phone copies changes.

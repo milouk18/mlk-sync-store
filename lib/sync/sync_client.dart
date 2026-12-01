@@ -99,8 +99,11 @@ class HubApi {
     required this.fingerprint,
     this.token,
     this.timeout = const Duration(seconds: 8),
+    this.clock = DateTime.now,
   });
 
+  /// The phone's clock (sent with each request).
+  final DateTime Function() clock;
   final List<String> hosts;
   final int port;
   final String fingerprint;
@@ -131,6 +134,7 @@ class HubApi {
         final uri = Uri(scheme: 'https', host: host, port: port, path: path, queryParameters: query);
         final req = await client.openUrl(method, uri).timeout(timeout);
         req.headers.set(protocolHeader, '$syncProtocol');
+        req.headers.set(clockHeader, '${clock().millisecondsSinceEpoch}');
         if (token != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
         if (body != null) {
           req.headers.contentType = ContentType.json;
@@ -234,7 +238,11 @@ class SyncClient {
     this.interval = const Duration(seconds: 8),
     this.useDiscovery = true,
     String? deviceName,
+    this.clock = DateTime.now,
   }) : _deviceName = deviceName;
+
+  /// This phone's clock (tests move it to check a wrong phone time).
+  final DateTime Function() clock;
 
   final AppDatabase db;
   final Duration interval;
@@ -284,7 +292,8 @@ class SyncClient {
   /// Pairs with the computer shown in [info], then checks the link with a
   /// real request: only then is the phone "connected".
   Future<SyncStatus> pair(PairingInfo info) async {
-    final api = HubApi(hosts: info.hosts, port: info.port, fingerprint: info.fingerprint);
+    final api = HubApi(
+        hosts: info.hosts, port: info.port, fingerprint: info.fingerprint, clock: clock);
     final deviceId = await store.deviceId();
     final res = HubApi.ok(await api.call('POST', '/v1/pair', body: {
       'code': info.code,
@@ -343,7 +352,11 @@ class SyncClient {
       return;
     }
     final api = _api ??= HubApi(
-        hosts: link.hosts, port: link.port, fingerprint: link.fingerprint, token: link.token);
+        hosts: link.hosts,
+        port: link.port,
+        fingerprint: link.fingerprint,
+        token: link.token,
+        clock: clock);
     try {
       try {
         HubApi.ok(await api.call('GET', '/v1/ping'));
@@ -375,6 +388,14 @@ class SyncClient {
         if (rejected > 0 || acked.isEmpty) break;
       }
       await _sendOps(a, OpKinds.stock);
+      // Nothing left waiting: tell the computer that everything recorded
+      // before this moment has arrived (count drafts can be approved).
+      // The time is taken first: a sale recorded after it is not covered.
+      final checkedAt = clock();
+      if (await store.pendingCount() == 0) {
+        HubApi.ok(await a.call('POST', '/v1/done',
+            body: {'checkedAt': checkedAt.millisecondsSinceEpoch}));
+      }
       // Computer → phone: products, prices, stock (only when changed).
       final since = await db.readSetting(LinkKeys.rev);
       final snap = await a.call('GET', '/v1/snapshot',
@@ -446,7 +467,11 @@ class SyncClient {
     final link = await LinkSettings.load(db);
     if (link == null) throw SyncFailure(SyncProblem.unpaired);
     final api = _api ??= HubApi(
-        hosts: link.hosts, port: link.port, fingerprint: link.fingerprint, token: link.token);
+        hosts: link.hosts,
+        port: link.port,
+        fingerprint: link.fingerprint,
+        token: link.token,
+        clock: clock);
     final body = HubApi.ok(await api.call('GET', '/v1/inventory', query: period.toQuery()));
     return InventoryReport.fromJson(body);
   }
@@ -480,7 +505,12 @@ class SyncClient {
         shopName: link.shopName,
       );
       await updated.save(db);
-      _api = HubApi(hosts: updated.hosts, port: updated.port, fingerprint: link.fingerprint, token: link.token);
+      _api = HubApi(
+          hosts: updated.hosts,
+          port: updated.port,
+          fingerprint: link.fingerprint,
+          token: link.token,
+          clock: clock);
       return true;
     } catch (_) {
       return false;

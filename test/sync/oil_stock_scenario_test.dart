@@ -10,7 +10,7 @@
 // 5. Physical count of 7 approved: 7 on both, ONE adjustment of −1.
 import 'dart:io';
 
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mlk_sync_store/data/database.dart';

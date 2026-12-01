@@ -61,7 +61,7 @@ void main() {
     expect(again.value.background, BackgroundKind.sand);
 
     // Back to the shop: the background is behind the screens.
-    await tester.pageBack();
+    Navigator.of(tester.element(find.byType(SettingsPage))).pop();
     await settle(tester);
     expect(
         tester.widgetList<AppBackground>(find.byType(AppBackground))

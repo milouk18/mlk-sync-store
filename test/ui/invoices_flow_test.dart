@@ -60,6 +60,11 @@ void main() {
     expect(find.text('بانتظار المزامنة'), findsOneWidget);
     expect(find.text('تمت المزامنة'), findsNothing);
 
+    // Close the screen while the database is written from the real zone
+    // (a live query of the fake test zone would hold the database lock).
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+
     // Back online: the computer saves it, the answer is lost, the phone
     // sends it again and the computer recognises it.
     await tester.runAsync(() async {
@@ -70,7 +75,7 @@ void main() {
       await phone.sync.markSynced([payload['sale']['id'] as String]);
       await phone.sync.applySnapshot(await hub.sync.buildSnapshot());
     });
-    await settle(tester);
+    await pumpPage(tester, phone, const InvoicesPage(), size: const Size(412, 900));
     expect(find.text('تمت المزامنة'), findsOneWidget);
     expect(find.text('بانتظار المزامنة'), findsNothing);
 
@@ -78,6 +83,8 @@ void main() {
     expect(find.byType(ListTile), findsOneWidget);
     expect(find.textContaining('Samsung M36'), findsOneWidget);
     expect(find.byIcon(Icons.smartphone), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
 
     await tester.runAsync(() async {
       for (final db in [hubDb, phoneDb]) {

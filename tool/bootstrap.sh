@@ -26,16 +26,21 @@ for perm in INTERNET CAMERA ACCESS_NETWORK_STATE ACCESS_WIFI_STATE; do
 done
 grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missing in $M"; exit 1; }
 
-# Android lint crashes inside a plugin (image_picker_android:
-# lintVitalAnalyzeRelease, NoSuchMethodError in the lint tool itself). The
-# check is not needed to build: switch it off for every module.
+# Android lint: the release-time check (lintVital) of the THIRD-PARTY
+# plugin module image_picker_android crashes inside the lint tool itself
+# (NoSuchMethodError in JavaDocParser: the lint bundled with this Android
+# Gradle Plugin cannot parse the plugin's Kotlin doc comments). It is not a
+# finding in our code. Only third-party plugin modules skip lintVital; the
+# app module keeps its full release lint.
 R=android/build.gradle.kts
 [ -f "$R" ] || R=android/build.gradle
 if ! grep -q 'lintVital' "$R"; then
   cat >> "$R" <<'GRADLE'
 
 subprojects {
-    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+    if (name != "app") {
+        tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+    }
 }
 GRADLE
 fi

@@ -75,8 +75,10 @@ jobs:
             mkdir -p ~/.android
             printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
             echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "release key: repository secret ANDROID_KEYSTORE_B64"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "release key: secret ANDROID_KEYSTORE_B64 NOT available"
           fi
       - name: Release signing key from this branch's cache
         if: steps.secret.outputs.found != 'true' && github.ref == 'refs/heads/feat/barcode-inventory-sync'
@@ -111,7 +113,9 @@ jobs:
           BADGE=$("$BT/aapt2" dump badging "$APK")
           echo "$BADGE" | grep -E "^package:|uses-permission: name='android.permission.CAMERA'"
           echo "$BADGE" | grep -q "name='com.mlk.syncstore'"
-          echo "$BADGE" | grep -q "versionCode='2002'"
+          BUILD=$(grep -E '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')
+          echo "expected versionCode: $((2000 + BUILD))"
+          echo "$BADGE" | grep -q "versionCode='$((2000 + BUILD))'"
           echo "$BADGE" | grep -q "uses-permission: name='android.permission.CAMERA'"
           N=$(unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -a -c 'sale_return_lines' || true)
           echo "new code (sale_return_lines) in libapp.so: $N"; [ "$N" -ge 1 ]
@@ -155,19 +159,16 @@ jobs:
   # Direct download links for testing (fixed URLs, no GitHub login needed):
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-test.apk
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
-  # test-smart-barcode-stable: the Windows build comes from the run on
-  # fix/smart-barcode-full-stability, the APK from the run of the SAME
-  # commit on feat/barcode-inventory-sync (where the release key is). An APK
-  # is published only when it carries the release certificate. Only commits
-  # marked [release] publish, so the tag points to the commit that built the
-  # files.
+  # Publishing. A commit marked [release:<tag>] publishes a new test
+  # release under that tag (feat/pro-v1-complete: APK only when signed with
+  # the original certificate from the secret, plus Windows). [release] on
+  # fix/smart-barcode-full-stability / feat/barcode-inventory-sync keeps
+  # publishing test-smart-barcode-stable. The tag points to the build commit.
   publish-test:
     needs: [android, windows]
     if: >-
       always() && needs.android.result == 'success' &&
-      contains(github.event.head_commit.message, '[release]') &&
-      (github.ref == 'refs/heads/fix/smart-barcode-full-stability' ||
-       github.ref == 'refs/heads/feat/barcode-inventory-sync')
+      contains(github.event.head_commit.message, '[release')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -175,11 +176,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
-      - name: Files to publish
+      - name: Tag and files to publish
+        id: pick
+        env:
+          MSG: ${{ github.event.head_commit.message }}
         run: |
+          TAG=$(printf '%s' "$MSG" | grep -oE '\[release:[a-z0-9.-]+\]' | head -1 | sed -E 's/\[release:(.*)\]/\1/' || true)
+          if [ -z "$TAG" ]; then
+            case "$GITHUB_REF" in
+              refs/heads/fix/smart-barcode-full-stability|refs/heads/feat/barcode-inventory-sync) TAG=test-smart-barcode-stable ;;
+              *) echo "no release tag"; exit 1 ;;
+            esac
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p pub
           if [ "${{ needs.android.outputs.release_signed }}" = "true" ]; then
             mv out/mlk-sync-store-apk/*.apk pub/
+          else
+            echo "APK not signed with the original certificate: not published"
           fi
           if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
             mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip pub/MLK-Sync-Store-Windows.zip
@@ -189,15 +203,15 @@ jobs:
           [ -n "$(ls -A pub)" ] || { echo "nothing to publish"; exit 1; }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: test-smart-barcode-stable
+          tag_name: ${{ steps.pick.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: نسخة تجريبية — الباركود الذكي والاستقرار
+          name: MLK Sync Store — ${{ steps.pick.outputs.tag }}
           prerelease: true
           body: |
-            نسخة للتجربة. تُثبَّت كتحديث فوق test-two-phones-signed (نفس شهادة التوقيع، versionCode 2002) مع بقاء البيانات.
+            نسخة للتجربة. تُثبَّت كتحديث (نفس شهادة التوقيع الأصلية، versionCode أعلى) مع بقاء البيانات.
             - هاتف أندرويد 64-بت (Samsung M36): MLK-Sync-Store-test.apk
             - هاتف 32-بت قديم: MLK-Sync-Store-test-32bit.apk
-            - حاسوب Windows: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
+            - حاسوب Windows 10/11: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
           files: pub/*
           fail_on_unmatched_files: false
 

@@ -12,6 +12,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mlk_sync_store/data/database.dart';
 import 'package:mlk_sync_store/l10n/sync_strings.dart';
+import 'package:mlk_sync_store/services/cash_service.dart';
 import 'package:mlk_sync_store/services/inventory_service.dart';
 import 'package:mlk_sync_store/sync/hub_identity.dart';
 import 'package:mlk_sync_store/sync/protocol.dart';
@@ -206,6 +207,14 @@ void main() {
           expect((await (p.select(p.products)..where((x) => x.id.equals(oil))).getSingle()).nameAr, 'زيت');
           expect((await h.select(h.pairedDevices).get()).map((d) => d.id), [phoneId], reason: when);
           expect((await LinkSettings.load(p))!.token, token, reason: '$when: same link');
+          // v7 tables are there on both and the shop report reads old data.
+          for (final db in [h, p]) {
+            expect(await n(db, 'SELECT count(*) AS n FROM customer_payments'), 0, reason: when);
+            expect(await n(db, 'SELECT count(*) AS n FROM cash_entries'), 0, reason: when);
+            expect(await CashService(db).status(), isNull, reason: when);
+          }
+          final rep = await CashService(h).report(DateTime(2000), DateTime(2100));
+          expect(rep.salesCount, 2, reason: when);
           r['hub'] = await InventoryService(h).stockOf(oil);
           r['phone'] = await InventoryService(p).stockOf(oil);
           r['invoicesHub'] = await n(h, 'SELECT count(*) AS n FROM sales');

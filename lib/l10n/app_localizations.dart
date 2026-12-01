@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'inventory_strings.dart';
+import 'pro_strings.dart';
 import 'smart_strings.dart';
 import 'sync_strings.dart';
 
@@ -201,10 +202,12 @@ class AppLocalizations {
       syncStrings[locale.languageCode]?[key] ??
       inventoryStrings[locale.languageCode]?[key] ??
       smartStrings[locale.languageCode]?[key] ??
+      proStrings[locale.languageCode]?[key] ??
       _strings['ar']![key] ??
       syncStrings['ar']![key] ??
       inventoryStrings['ar']![key] ??
       smartStrings['ar']![key] ??
+      proStrings['ar']![key] ??
       key;
 
   /// Any text by key: `t['bestPrice']`.

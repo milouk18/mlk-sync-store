@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'cash/cash_page.dart';
+import 'customers/customers_page.dart';
+import 'dashboard/dashboard_page.dart';
 import 'inventory/inventory_page.dart';
 import 'locale_controller.dart';
 import 'products/product_list_page.dart';
@@ -78,7 +81,7 @@ class AppShell extends StatefulWidget {
 /// Stable key of each place in the app. The highlighted tab and the page
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
-enum Dest { sale, products, inventory, purchases, suppliers, invoices, link }
+enum Dest { sale, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
@@ -111,6 +114,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           appBar: AppBar(title: Text(AppLocalizations.of(c)['navInventory'])),
           body: const InventoryPage())));
 
+  /// Narrow screen: dashboard, customers and cash open from the «more» menu.
+  void _openPage(String title, Widget page) => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (c) => Scaffold(appBar: AppBar(title: Text(title)), body: page)));
+
   /// Phone, narrow screen: the link screen opens from the top bar.
   void _openLink() => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (c) => Scaffold(
@@ -124,8 +131,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final hub = services.hub, client = services.client;
     final all = <(Dest, IconData, String)>[
       (Dest.sale, Icons.point_of_sale, t.navSale),
+      (Dest.dashboard, Icons.dashboard_outlined, t['navDashboard']),
       (Dest.products, Icons.inventory_2_outlined, t.navProducts),
       (Dest.inventory, Icons.fact_check_outlined, t['navInventory']),
+      (Dest.customers, Icons.people_alt_outlined, t['navCustomers']),
+      (Dest.cash, Icons.account_balance_wallet_outlined, t['navCash']),
       (Dest.purchases, Icons.receipt_long_outlined, t.navPurchases),
       (Dest.suppliers, Icons.local_shipping_outlined, t.navSuppliers),
       (Dest.invoices, Icons.history, t['navInvoices']),
@@ -156,6 +166,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
         if (!onSale)
           switch (shown) {
+            Dest.dashboard => const DashboardPage(),
+            Dest.customers => const CustomersPage(),
+            Dest.cash => const CashPage(),
             Dest.products => const ProductListPage(),
             Dest.inventory => const InventoryPage(),
             Dest.purchases => purchases,
@@ -179,7 +192,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? all
           : all
               .where((i) =>
-                  i.$1 != Dest.inventory && (client == null || i.$1 != Dest.link))
+                  !const [Dest.inventory, Dest.dashboard, Dest.customers, Dest.cash].contains(i.$1) &&
+                  (client == null || i.$1 != Dest.link))
               .toList();
       // The current place is not in this layout (the link screen when the
       // window gets narrow): show «البيع» and highlight it, and stay there.
@@ -190,7 +204,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (wide) {
         return Scaffold(
           body: Row(children: [
+            // Many places: the rail scrolls when the window is short.
             NavigationRail(
+              scrollable: true,
               extended: c.maxWidth >= 1100,
               minExtendedWidth: 220,
               backgroundColor: Brand.ink,
@@ -276,6 +292,39 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         onPressed: _openLink,
                         icon: const Icon(Icons.phonelink)),
               ),
+            PopupMenuButton<Dest>(
+              key: const Key('moreMenu'),
+              tooltip: t['more'],
+              onSelected: (d) {
+                switch (d) {
+                  case Dest.dashboard:
+                    _openPage(t['navDashboard'], const DashboardPage());
+                  case Dest.customers:
+                    _openPage(t['navCustomers'], const CustomersPage());
+                  case Dest.cash:
+                    _openPage(t['navCash'], const CashPage());
+                  default:
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                    key: const Key('menuDashboard'),
+                    value: Dest.dashboard,
+                    child: ListTile(
+                        leading: const Icon(Icons.dashboard_outlined), title: Text(t['navDashboard']))),
+                PopupMenuItem(
+                    key: const Key('menuCustomers'),
+                    value: Dest.customers,
+                    child: ListTile(
+                        leading: const Icon(Icons.people_alt_outlined), title: Text(t['navCustomers']))),
+                PopupMenuItem(
+                    key: const Key('menuCash'),
+                    value: Dest.cash,
+                    child: ListTile(
+                        leading: const Icon(Icons.account_balance_wallet_outlined),
+                        title: Text(t['navCash']))),
+              ],
+            ),
             langButton,
           ],
         ),

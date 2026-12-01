@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
+import '../services/cash_service.dart';
 import '../services/catalog_service.dart';
+import '../services/customer_service.dart';
 import '../services/inventory_service.dart';
 import '../services/purchase_service.dart';
 import '../services/sale_service.dart';
@@ -25,6 +27,10 @@ class Services {
         onCommitted: client?.kick);
     inventory = InventoryService(db,
         onStockOp: sync.enqueueStockOpIfLinked, onCommitted: client?.kick);
+    customers = CustomerService(db,
+        onPaymentInTransaction: sync.enqueuePaymentIfLinked, onCommitted: client?.kick);
+    cash = CashService(db,
+        onEntryInTransaction: sync.enqueueCashEntryIfLinked, onCommitted: client?.kick);
   }
 
   final AppDatabase db;
@@ -32,6 +38,8 @@ class Services {
   final PurchaseService purchases;
   late final SaleService sales;
   late final InventoryService inventory;
+  late final CustomerService customers;
+  late final CashService cash;
   final SyncStore sync;
 
   /// Shop computer (Windows): receives phones on the Wi-Fi network.

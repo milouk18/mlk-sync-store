@@ -158,6 +158,61 @@ class Customers extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// Money a customer paid back on his debt (part or all).
+@DataClassName('CustomerPayment')
+class CustomerPayments extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get customerId => text().references(Customers, #id)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get amountCentimes => integer()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Linked phone: each customer's debt as the computer knows it (all
+/// devices), copied with the catalog.
+@DataClassName('HubCustomerBalance')
+class HubCustomerBalances extends Table {
+  TextColumn get customerId => text()();
+  IntColumn get balanceCentimes => integer()();
+
+  @override
+  Set<Column> get primaryKey => {customerId};
+}
+
+/// The cash drawer of this device, from opening to closing.
+@DataClassName('CashSession')
+class CashSessions extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  DateTimeColumn get openedAt => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get openingCentimes => integer()();
+  DateTimeColumn get closedAt => dateTime().nullable()();
+  IntColumn get expectedCentimes => integer().nullable()();
+  IntColumn get countedCentimes => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Money out (expense) or in (other income) outside sales.
+@DataClassName('CashEntry')
+class CashEntries extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+
+  /// expense or income.
+  TextColumn get kind => text()();
+  TextColumn get category => text()();
+  IntColumn get amountCentimes => integer()();
+  TextColumn get note => text().nullable()();
+  TextColumn get sessionId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class Sales extends Table with SyncColumns {
   TextColumn get id => text().clientDefault(newId)();
   DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
@@ -380,6 +435,10 @@ class Settings extends Table {
     MovementTimeRanges,
     SaleReturns,
     SaleReturnLines,
+    CustomerPayments,
+    HubCustomerBalances,
+    CashSessions,
+    CashEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -390,7 +449,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -450,6 +509,17 @@ class AppDatabase extends _$AppDatabase {
               await m.addColumn(sales, sales.cancelledAt);
             }
             for (final t in <TableInfo>[saleReturns, saleReturnLines]) {
+              if (!await _hasTable(t.actualTableName)) await m.createTable(t);
+            }
+          }
+          // v7: customer payments and debts, cash drawer, expenses.
+          if (from < 7) {
+            for (final t in <TableInfo>[
+              customerPayments,
+              hubCustomerBalances,
+              cashSessions,
+              cashEntries
+            ]) {
               if (!await _hasTable(t.actualTableName)) await m.createTable(t);
             }
           }

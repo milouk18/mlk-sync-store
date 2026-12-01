@@ -8,6 +8,7 @@ import '../domain/barcode.dart';
 import '../domain/period.dart';
 import '../domain/pricing.dart';
 import '../services/catalog_service.dart';
+import '../services/customer_service.dart';
 import '../services/inventory_service.dart';
 import '../services/sale_service.dart';
 
@@ -79,8 +80,14 @@ abstract final class OpKinds {
 
   /// Goods brought back / invoice cancelled (after sales: it refers to one).
   static const saleReturn = 'sale_return';
+
+  /// A customer paid back part of his debt (after sales).
+  static const customerPayment = 'customer_payment';
+
+  /// An expense or other income (cash drawer).
+  static const cashEntry = 'cash_entry';
   static const catalog = [product];
-  static const stock = [stockAdjust, stockCount, saleReturn];
+  static const stock = [stockAdjust, stockCount, saleReturn, customerPayment, cashEntry];
 }
 
 /// The computer refused a sale; the phone keeps it and shows why.
@@ -282,6 +289,29 @@ class SyncStore {
         mode: InsertMode.insertOrIgnore);
   }
 
+  /// Called inside a payment's transaction: queues it with its customer.
+  Future<void> enqueuePaymentIfLinked(String paymentId) async {
+    if (!await _linked()) return;
+    final p = await (db.select(db.customerPayments)..where((x) => x.id.equals(paymentId))).getSingle();
+    final c = await (db.select(db.customers)..where((x) => x.id.equals(p.customerId))).getSingle();
+    await db.into(db.syncOps).insert(
+        SyncOpsCompanion.insert(
+            id: paymentId,
+            kind: OpKinds.customerPayment,
+            payload: jsonEncode({'payment': p.toJson(), 'customer': c.toJson()})),
+        mode: InsertMode.insertOrIgnore);
+  }
+
+  /// Called inside an expense/income's transaction: queues it.
+  Future<void> enqueueCashEntryIfLinked(String entryId) async {
+    if (!await _linked()) return;
+    final e = await (db.select(db.cashEntries)..where((x) => x.id.equals(entryId))).getSingle();
+    await db.into(db.syncOps).insert(
+        SyncOpsCompanion.insert(
+            id: entryId, kind: OpKinds.cashEntry, payload: jsonEncode({'entry': e.toJson()})),
+        mode: InsertMode.insertOrIgnore);
+  }
+
   /// Pending changes of these kinds, oldest first.
   Future<List<Map<String, dynamic>>> pendingOpPayloads(List<String> kinds,
       {int limit = 50}) async {
@@ -413,6 +443,13 @@ class SyncStore {
         }
         for (final c in rows('customers').map(Customer.fromJson)) {
           await db.into(db.customers).insertOnConflictUpdate(c);
+        }
+        final bal = snap['customerBalances'];
+        if (bal is Map) {
+          await CustomerService(db).applyHubBalances({
+            for (final e in bal.entries)
+              if (e.value is num) '${e.key}': (e.value as num).toInt(),
+          });
         }
         for (final chunk in _chunks(copied)) {
           await (db.delete(db.productBarcodes)..where((b) => b.productId.isIn(chunk))).go();
@@ -593,6 +630,25 @@ class SyncStore {
             await _applyCount(id, body, fromDevice, clockOffset);
           case OpKinds.saleReturn:
             await _applyReturn(id, body, fromDevice, clockOffset);
+          case OpKinds.customerPayment:
+            final raw = body['payment'], rawC = body['customer'];
+            if (raw is! Map || rawC is! Map) throw SyncRejected('bad_payment');
+            final p = CustomerPayment.fromJson(raw.cast<String, dynamic>());
+            if (p.id != id || p.amountCentimes <= 0) throw SyncRejected('bad_payment');
+            await db.into(db.customers).insert(
+                Customer.fromJson(rawC.cast<String, dynamic>()).copyWith(deviceId: fromDevice),
+                mode: InsertMode.insertOrIgnore);
+            await db.into(db.customerPayments)
+                .insert(p.copyWith(deviceId: fromDevice, at: p.at.add(clockOffset)));
+          case OpKinds.cashEntry:
+            final raw = body['entry'];
+            if (raw is! Map) throw SyncRejected('bad_entry');
+            final e = CashEntry.fromJson(raw.cast<String, dynamic>());
+            if (e.id != id || e.amountCentimes <= 0 || !const ['expense', 'income'].contains(e.kind)) {
+              throw SyncRejected('bad_entry');
+            }
+            await db.into(db.cashEntries).insert(e.copyWith(
+                deviceId: fromDevice, at: e.at.add(clockOffset), sessionId: const Value(null)));
           default:
             throw SyncRejected('unknown_op');
         }
@@ -800,7 +856,9 @@ class SyncStore {
       "SELECT ${part('products')} || '|' || ${part('product_barcodes')} || '|' || "
       "${part('product_prices')} || '|' || ${part('suppliers')} || '|' || "
       "${part('supplier_prices')} || '|' || ${part('customers')} || '|' || "
-      "(SELECT count(*) || ':' || coalesce(max(rowid), 0) || ':' || coalesce(sum(qty), 0) FROM stock_movements) AS rev",
+      "(SELECT count(*) || ':' || coalesce(max(rowid), 0) || ':' || coalesce(sum(qty), 0) FROM stock_movements) || '|' || "
+      "(SELECT count(*) || ':' || coalesce(sum(amount_centimes), 0) FROM customer_payments) || '|' || "
+      "(SELECT count(*) || ':' || coalesce(sum(debt_centimes), 0) FROM sales WHERE cancelled_at IS NULL) AS rev",
       readsFrom: {
         db.products,
         db.productBarcodes,
@@ -808,7 +866,9 @@ class SyncStore {
         db.suppliers,
         db.supplierPrices,
         db.customers,
-        db.stockMovements
+        db.stockMovements,
+        db.customerPayments,
+        db.sales
       },
     ).getSingle();
     return row.read<String>('rev');
@@ -827,6 +887,7 @@ class SyncStore {
           'suppliers': [for (final r in await db.select(db.suppliers).get()) r.toJson()],
           'supplierPrices': [for (final r in await db.select(db.supplierPrices).get()) r.toJson()],
           'customers': [for (final r in await db.select(db.customers).get()) r.toJson()],
+          'customerBalances': await CustomerService(db).balancesForPhones(),
           'stock': {
             for (final r in await q.get())
               r.read(db.stockMovements.productId)!: r.read(sum) ?? 0,

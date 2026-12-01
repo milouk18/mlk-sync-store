@@ -188,4 +188,117 @@ class PrintService {
     ));
     return doc.save();
   }
+
+  /// A customer's statement: debt invoices, returns and payments with the
+  /// running balance (A4 or 80 mm roll).
+  Future<Uint8List> statementPdf({
+    required String shopName,
+    required String customerName,
+    String? customerPhone,
+    required List<({DateTime at, String kind, int amountCentimes, int balanceCentimes, String? reference})> lines,
+    required int balanceCentimes,
+    required DateTime printedAt,
+    bool a4 = true,
+    String lang = 'ar',
+  }) async {
+    final rtl = lang == 'ar';
+    String t(String ar, String fr) => rtl ? ar : fr;
+    String two(int n) => n.toString().padLeft(2, '0');
+    String day(DateTime d) => '${two(d.day)}/${two(d.month)}/${d.year}';
+    String kind(String k) => switch (k) {
+          'sale' => t('فاتورة بالدين', 'Facture à crédit'),
+          'return' => t('مرتجع', 'Retour'),
+          _ => t('دفعة', 'Versement'),
+        };
+    final small = pw.TextStyle(fontSize: a4 ? 10 : 8);
+    final bold = pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: a4 ? 11 : 9);
+    final doc = pw.Document(theme: _theme, title: 'MLK $customerName');
+    final header = <pw.Widget>[
+      if (shopName.isNotEmpty)
+        pw.Text(shopName,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+      pw.Text(t('كشف حساب زبون', 'Relevé de compte client'),
+          textAlign: pw.TextAlign.center, style: bold),
+      pw.Text(customerName + (customerPhone == null ? '' : '  $customerPhone'),
+          textAlign: pw.TextAlign.center),
+      pw.Text('${day(printedAt)} ${two(printedAt.hour)}:${two(printedAt.minute)}',
+          textAlign: pw.TextAlign.center, style: small),
+      pw.Divider(),
+    ];
+    final body = <pw.Widget>[
+      for (final l in lines)
+        pw.Row(children: [
+          pw.SizedBox(width: a4 ? 70 : 52, child: pw.Text(day(l.at), style: small)),
+          pw.Expanded(
+              child: pw.Text('${kind(l.kind)}${l.reference == null ? '' : ' ${l.reference}'}',
+                  style: small)),
+          pw.SizedBox(
+              width: a4 ? 90 : 56,
+              child: pw.Text(formatDzd(l.amountCentimes, lang), style: small)),
+          pw.SizedBox(
+              width: a4 ? 90 : 56,
+              child: pw.Text(formatDzd(l.balanceCentimes, lang), style: small)),
+        ]),
+      pw.Divider(),
+      pw.Row(children: [
+        pw.Expanded(child: pw.Text(t('المتبقي', 'Reste dû'), style: bold)),
+        pw.Text(formatDzd(balanceCentimes, lang), style: bold),
+      ]),
+    ];
+    if (a4) {
+      doc.addPage(pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+          build: (_) => [...header, ...body]));
+    } else {
+      doc.addPage(pw.Page(
+          pageFormat: PdfPageFormat.roll80,
+          textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+          build: (_) => pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [...header, ...body])));
+    }
+    return doc.save();
+  }
+
+  /// A report: title, period, then label/value rows and optional sections
+  /// (best sellers…). A4.
+  Future<Uint8List> reportPdf({
+    required String shopName,
+    required String title,
+    required String period,
+    required List<(String, String)> rows,
+    List<(String, List<(String, String)>)> sections = const [],
+    String lang = 'ar',
+  }) async {
+    final rtl = lang == 'ar';
+    final doc = pw.Document(theme: _theme, title: 'MLK $title');
+    pw.Widget line((String, String) r, {bool head = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2),
+        child: pw.Row(children: [
+          pw.Expanded(child: pw.Text(r.$1)),
+          pw.Text(r.$2, style: head ? pw.TextStyle(fontWeight: pw.FontWeight.bold) : null),
+        ]));
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+      build: (_) => [
+        if (shopName.isNotEmpty)
+          pw.Text(shopName,
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+        pw.Text(title, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+        pw.Text(period, textAlign: pw.TextAlign.center),
+        pw.Divider(),
+        for (final r in rows) line(r, head: true),
+        for (final sec in sections) ...[
+          pw.SizedBox(height: 12),
+          pw.Text(sec.$1, style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          pw.Divider(),
+          for (final r in sec.$2) line(r),
+        ],
+      ],
+    ));
+    return doc.save();
+  }
 }

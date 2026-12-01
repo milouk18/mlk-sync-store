@@ -100,18 +100,18 @@ Future<void> seedPro(Services s) async {
   await s.sales.recordSale(
       lines: [SaleLineInput(oil, 2, 18000), SaleLineInput(coffee, 1, 23000)],
       payment: Payment.debt(59000, customerId: karim),
-      allowBelowCost: false,
+      allowBelowCost: true,
       at: now.subtract(const Duration(days: 5)));
   await s.customers.recordPayment(karim, 20000, note: 'نقدًا', at: now.subtract(const Duration(days: 2)));
   await s.sales.recordSale(
       lines: [SaleLineInput(sugar, 5, 11000)],
       payment: Payment.debt(55000, customerId: samir),
-      allowBelowCost: false,
+      allowBelowCost: true,
       at: now.subtract(const Duration(hours: 2)));
   await s.sales.recordSale(
       lines: [SaleLineInput(sugar, 3, 11000), SaleLineInput(coffee, 2, 23000)],
       payment: Payment.cash(79000),
-      allowBelowCost: false,
+      allowBelowCost: true,
       at: now.subtract(const Duration(hours: 1)));
   await s.cash.addEntry(kind: CashService.expense, category: 'كهرباء', amountCentimes: 250000);
   await s.cash.addEntry(kind: CashService.expense, category: 'نقل', amountCentimes: 30000);
@@ -221,7 +221,7 @@ void main() {
     await tester.tap(find.text('كريم بوزيد'));
     await settle(tester);
     await shot(tester, '10-customer-statement-desktop');
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await settle(tester);
     await tester.tap(find.text('الصندوق والمصاريف').first);
     await settle(tester);
@@ -244,10 +244,10 @@ void main() {
         await tester.tap(find.text('كريم بوزيد'));
         await settle(tester);
         await shot(tester, '15-customer-statement-phone');
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await settle(tester);
       }
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await settle(tester);
     }
   });

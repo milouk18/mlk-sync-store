@@ -1,11 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../data/database.dart';
 import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../common.dart';
+import '../../services/print_service.dart';
 import '../inventory/stock_dialogs.dart';
+import '../print/print_ui.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 import 'product_edit_page.dart';
@@ -87,6 +93,119 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     _load();
   }
 
+  /// Deletes a product never used; otherwise explains to archive it.
+  Future<void> _delete(ProductView v) async {
+    final t = context.t;
+    final catalog = ServicesScope.of(context).catalog;
+    if (await catalog.hasHistory(v.product.id)) {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: Text(t['cannotDelete']),
+            content: Text(t['cannotDeleteBody']),
+            actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(t['ok']))],
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (!await confirmDialog(context,
+        title: t['deleteProduct'], body: t['deleteProductBody'], ok: t['deleteProduct'])) {
+      return;
+    }
+    try {
+      await catalog.deleteProduct(v.product.id);
+      if (mounted) {
+        context.toast(t['deleted']);
+        Navigator.pop(context);
+      }
+    } on ProductHasHistoryException {
+      if (mounted) context.toast(t['cannotDeleteBody']);
+    }
+  }
+
+  /// A picture from the gallery or the camera, copied into the app's folder.
+  Future<void> _addImage(ProductView v) async {
+    final t = context.t;
+    final catalog = ServicesScope.of(context).catalog;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Wrap(children: [
+          ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(t['fromGallery']),
+              onTap: () => Navigator.pop(c, ImageSource.gallery)),
+          ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(t['fromCamera']),
+              onTap: () => Navigator.pop(c, ImageSource.camera)),
+        ]),
+      ),
+    );
+    if (source == null) return;
+    try {
+      final img = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85);
+      if (img == null) return;
+      final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/product_images');
+      await dir.create(recursive: true);
+      final dot = img.path.lastIndexOf('.');
+      final ext = dot >= 0 ? img.path.substring(dot) : '.jpg';
+      final file = File('${dir.path}/${v.product.id}-${DateTime.now().millisecondsSinceEpoch}$ext');
+      await File(img.path).copy(file.path);
+      await catalog.addImage(v.product.id, file.path);
+      _load();
+    } on TooManyImagesException {
+      if (mounted) context.toast(t['tooManyImages']);
+    } catch (e) {
+      if (mounted) context.toast('${t['saveFailed']}: $e');
+    }
+  }
+
+  Widget _images(ProductView v) {
+    final t = context.t;
+    if (v.images.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 96,
+      child: ListView(scrollDirection: Axis.horizontal, children: [
+        for (final img in v.images)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: GestureDetector(
+              onTap: () async {
+                await ServicesScope.of(context).catalog.setMainImage(v.product.id, img.id);
+                _load();
+              },
+              onLongPress: () async {
+                if (await confirmDialog(context,
+                    title: t['removeImage'], body: t['removeImageBody'], ok: t['remove'])) {
+                  if (!mounted) return;
+                  await ServicesScope.of(context).catalog.removeImage(img.id);
+                  _load();
+                }
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                      color: img.isMain ? Brand.primary : Brand.border, width: img.isMain ? 3 : 1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Image.file(File(img.localPath),
+                    width: 96,
+                    height: 96,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const SizedBox(width: 96, height: 96, child: Icon(Icons.broken_image_outlined))),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final v = view;
@@ -120,17 +239,6 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       appBar: AppBar(
         title: Text(v.nameFor(context.lang)),
         actions: [
-          if (v.barcodes.isEmpty)
-            TextButton.icon(
-              onPressed: () async {
-                await ServicesScope.of(context)
-                    .catalog
-                    .generateBarcode(v.product.id);
-                _load();
-              },
-              icon: const Icon(Icons.qr_code_2),
-              label: Text(t['generateBarcode']),
-            ),
           IconButton(
             tooltip: t['edit'],
             icon: const Icon(Icons.edit_outlined),
@@ -159,6 +267,16 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               _load();
             },
           ),
+          PopupMenuButton<String>(
+            key: const Key('productMenu'),
+            onSelected: (a) {
+              if (a == 'delete') _delete(v);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                  key: const Key('deleteProduct'), value: 'delete', child: Text(t['deleteProduct'])),
+            ],
+          ),
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -171,8 +289,46 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           if (v.product.archived)
             Text(t['archivedLabel'], style: const TextStyle(color: Brand.danger)),
         ]),
+        if ((v.product.reference ?? '').isNotEmpty || (v.product.category ?? '').isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text([
+              if ((v.product.reference ?? '').isNotEmpty) '${t['reference']}: ${v.product.reference}',
+              if ((v.product.category ?? '').isNotEmpty) '${t['category']}: ${v.product.category}',
+            ].join('  ·  '), style: const TextStyle(color: Brand.muted)),
+          ),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
+          if (v.barcodes.isEmpty)
+            FilledButton.tonalIcon(
+              key: const Key('generateBarcode'),
+              onPressed: () async {
+                await ServicesScope.of(context).catalog.generateBarcode(v.product.id);
+                _load();
+              },
+              icon: const Icon(Icons.qr_code_2),
+              label: Text(t['generateBarcode']),
+            ),
+          if (v.barcodes.isNotEmpty)
+            OutlinedButton.icon(
+              key: const Key('printLabel'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => LabelPage(items: [
+                        for (final c in v.barcodes)
+                          LabelItem(
+                              code: c,
+                              name: name,
+                              priceCentimes: v.tierPrices[PriceTier.retail]),
+                      ]))),
+              icon: const Icon(Icons.print_outlined),
+              label: Text(t['printLabels']),
+            ),
+          OutlinedButton.icon(
+            key: const Key('addImage'),
+            onPressed: () => _addImage(v),
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(t['addImage']),
+          ),
           OutlinedButton.icon(
             key: const Key('stockInOut'),
             onPressed: () async {
@@ -196,6 +352,8 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
             label: Text(t['physicalCount']),
           ),
         ]),
+        const SizedBox(height: 12),
+        _images(v),
         const SizedBox(height: 16),
         Wrap(spacing: 12, runSpacing: 12, children: [
           for (final tier in PriceTier.values)

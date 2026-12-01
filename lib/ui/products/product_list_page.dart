@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 import 'product_detail_page.dart';
@@ -21,6 +24,11 @@ class _ProductListPageState extends State<ProductListPage> {
   bool loading = true;
   bool archived = false;
 
+  /// Only products at or under their alert level.
+  bool lowOnly = false;
+  int lowCount = 0;
+  final search = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -28,14 +36,30 @@ class _ProductListPageState extends State<ProductListPage> {
   }
 
   Future<void> _load() async {
-    final r = await ServicesScope.of(context)
-        .catalog
-        .searchProducts(query, onlyArchived: archived);
+    final catalog = ServicesScope.of(context).catalog;
+    final low = await catalog.lowStock();
+    final r = lowOnly ? low : await catalog.searchProducts(query, onlyArchived: archived);
     if (!mounted) return;
     setState(() {
       items = r;
+      lowCount = low.length;
       loading = false;
     });
+  }
+
+  /// A scanned code: open its product, or offer to create it.
+  Future<void> _byCode(String code) async {
+    final t = context.t;
+    final v = await ServicesScope.of(context).catalog.findByBarcode(code);
+    if (!mounted) return;
+    if (v != null) {
+      await _open(ProductDetailPage(productId: v.product.id));
+      return;
+    }
+    if (await confirmDialog(context,
+        title: '${t['notFound']}: $code', body: t['addProductWithCode'], ok: t['addProduct'])) {
+      if (mounted) await _open(ProductEditPage(initialBarcode: code));
+    }
   }
 
   Future<void> _open(Widget page) async {
@@ -67,29 +91,52 @@ class _ProductListPageState extends State<ProductListPage> {
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                decoration: InputDecoration(
-                  hintText: t['search'],
-                  prefixIcon: const Icon(Icons.search),
-                ),
-                onChanged: (v) {
-                  query = v;
+          child: Column(children: [
+            TextField(
+              key: const Key('productSearch'),
+              controller: search,
+              decoration: InputDecoration(
+                hintText: t['search'],
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: cameraScanAvailable ? ScanBarcodeButton(onCode: _byCode) : null,
+              ),
+              onChanged: (v) {
+                query = v;
+                _load();
+              },
+              // USB scanner on the computer: Enter after the code.
+              onSubmitted: (v) async {
+                if (v.trim().isEmpty) return;
+                final found = await ServicesScope.of(context).catalog.findByBarcode(v);
+                if (found != null && mounted) {
+                  search.clear();
+                  query = '';
+                  await _open(ProductDetailPage(productId: found.product.id));
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              FilterChip(
+                key: const Key('lowStockFilter'),
+                avatar: const Icon(Icons.warning_amber_rounded, size: 18),
+                label: Text('${t['lowStock']} ($lowCount)'),
+                selected: lowOnly,
+                onSelected: (v) {
+                  setState(() => lowOnly = v);
                   _load();
                 },
               ),
-            ),
-            const SizedBox(width: 8),
-            FilterChip(
-              key: const Key('archivedFilter'),
-              label: Text(t['archivedProducts']),
-              selected: archived,
-              onSelected: (v) {
-                setState(() => archived = v);
-                _load();
-              },
-            ),
+              FilterChip(
+                key: const Key('archivedFilter'),
+                label: Text(t['archivedProducts']),
+                selected: archived,
+                onSelected: (v) {
+                  setState(() => archived = v);
+                  _load();
+                },
+              ),
+            ]),
           ]),
         ),
         Expanded(
@@ -130,11 +177,30 @@ class _ProductTile extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: ListTile(
         onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: low ? Brand.accent : Brand.primary,
-          foregroundColor: low ? Brand.ink : Colors.white,
-          child: Text('${view.stock}', style: const TextStyle(fontSize: 13)),
-        ),
+        leading: Stack(clipBehavior: Clip.none, children: [
+          view.mainImage == null
+              ? CircleAvatar(
+                  backgroundColor: low ? Brand.accent : Brand.primary,
+                  foregroundColor: low ? Brand.ink : Colors.white,
+                  child: Text('${view.stock}', style: const TextStyle(fontSize: 13)),
+                )
+              : CircleAvatar(
+                  backgroundImage: FileImage(File(view.mainImage!.localPath)),
+                  onBackgroundImageError: (_, __) {},
+                ),
+          if (view.mainImage != null)
+            PositionedDirectional(
+              end: -6,
+              bottom: -4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                    color: low ? Brand.accent : Brand.primary, borderRadius: BorderRadius.circular(8)),
+                child: Text('${view.stock}',
+                    style: TextStyle(fontSize: 11, color: low ? Brand.ink : Colors.white)),
+              ),
+            ),
+        ]),
         title: Text(view.nameFor(context.lang),
             style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(best == null

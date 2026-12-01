@@ -34,6 +34,10 @@ class Products extends Table with SyncColumns {
   /// Archived products are hidden from sale and lists, but kept (history).
   BoolColumn get archived => boolean().withDefault(const Constant(false))();
 
+  /// Shop's own product reference (searchable), and its category.
+  TextColumn get reference => text().nullable()();
+  TextColumn get category => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -166,6 +170,43 @@ class Sales extends Table with SyncColumns {
   IntColumn get debtCentimes => integer().withDefault(const Constant(0))();
   TextColumn get cardReference => text().nullable()();
   TextColumn get customerId => text().nullable().references(Customers, #id)();
+
+  /// Invoice number shown to people, unique across the shop's devices:
+  /// `<device code>-<sequence>` (e.g. `000-000123` on the computer).
+  TextColumn get number => text().nullable()();
+
+  /// Set when the whole invoice was cancelled (its stock came back).
+  DateTimeColumn get cancelledAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Goods brought back on an invoice (or the whole invoice cancelled). The
+/// units come back into stock with `return` movements whose refId is the
+/// return's id.
+@DataClassName('SaleReturn')
+class SaleReturns extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get saleId => text().references(Sales, #id)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get totalCentimes => integer()();
+
+  /// True when this return cancels the whole invoice.
+  BoolColumn get cancelsSale => boolean().withDefault(const Constant(false))();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('SaleReturnLine')
+class SaleReturnLines extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get returnId => text().references(SaleReturns, #id)();
+  TextColumn get productId => text().references(Products, #id)();
+  IntColumn get qty => integer()();
+  IntColumn get unitPriceCentimes => integer()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -337,6 +378,8 @@ class Settings extends Table {
     SyncOps,
     AppliedOps,
     MovementTimeRanges,
+    SaleReturns,
+    SaleReturnLines,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -347,7 +390,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -390,6 +433,24 @@ class AppDatabase extends _$AppDatabase {
             }
             if (!await _hasTable('movement_time_ranges')) {
               await m.createTable(movementTimeRanges);
+            }
+          }
+          // v6: product reference/category, invoice numbers, returns.
+          if (from < 6) {
+            if (!await _hasColumn('products', 'reference')) {
+              await m.addColumn(products, products.reference);
+            }
+            if (!await _hasColumn('products', 'category')) {
+              await m.addColumn(products, products.category);
+            }
+            if (!await _hasColumn('sales', 'number')) {
+              await m.addColumn(sales, sales.number);
+            }
+            if (!await _hasColumn('sales', 'cancelled_at')) {
+              await m.addColumn(sales, sales.cancelledAt);
+            }
+            for (final t in <TableInfo>[saleReturns, saleReturnLines]) {
+              if (!await _hasTable(t.actualTableName)) await m.createTable(t);
             }
           }
         },

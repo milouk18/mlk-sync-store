@@ -1,7 +1,9 @@
 name: mlk_sync_store
 description: MLK Sync Store — برنامج تسيير محلات بالمزامنة
 publish_to: 'none'
-version: 0.1.0+1
+# Android versionCode = ABI × 1000 + build: 64-bit 2002 (> 2001 of the
+# earlier test builds), so it installs as an update.
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -20,7 +22,14 @@ dependencies:
   basic_utils: '>=5.7.0 <7.0.0'
   pointycastle: any
   qr_flutter: ^4.1.0
-  mobile_scanner: '>=6.0.0 <9.0.0'
+  mobile_scanner: ^7.0.0
+  # Barcode from a photo, product pictures
+  image_picker: ^1.1.2
+  path_provider: ^2.1.4
+  # Labels and invoices: PDF, print (Android print service, Windows
+  # printers such as the Xprinter XP-370B), share, save
+  pdf: ^3.11.1
+  printing: ^5.13.4
 
 dev_dependencies:
   flutter_test:
@@ -31,3 +40,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # IBM Plex Sans Arabic (SIL Open Font License, see OFL.txt): Arabic
+    # text in printed labels and invoices.
+    - assets/fonts/

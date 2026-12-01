@@ -90,4 +90,44 @@ void main() {
 
     await tester.runAsync(() => s.db.close());
   });
+
+  testWidgets('sale: edit quantity and price of a line before confirming', (tester) async {
+    final s = await seed(tester);
+    await pumpPage(tester, s, const SalePage());
+    await tester.enterText(find.byKey(const Key('scan')), '6130000000011');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('editLine-0')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('lineQty')), '3');
+    await tester.enterText(find.byKey(const Key('linePrice')), '170');
+    await tester.tap(find.byKey(const Key('lineSave')));
+    await settle(tester);
+    expect(find.text('3 × 170 دج'), findsOneWidget);
+    expect(find.text('510 دج'), findsWidgets);
+    await tester.runAsync(() => s.db.close());
+  });
+
+  testWidgets('sale: unknown scanned code offers to add the product with it', (tester) async {
+    final s = await seed(tester);
+    await pumpPage(tester, s, const SalePage());
+    await tester.enterText(find.byKey(const Key('scan')), '0012345678905');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.textContaining('0012345678905'), findsWidgets);
+    expect(find.text('هذا الباركود غير مسجّل. هل تريد إضافة منتج جديد به؟'), findsOneWidget);
+    await tester.tap(find.text('منتج جديد').last);
+    await settle(tester);
+    // The new product form opens with the code, leading zeros kept.
+    final field = tester.widget<TextFormField>(find.byKey(const Key('barcodeField-0')));
+    expect(field.controller!.text, '0012345678905');
+    expect(find.text('باركود صحيح'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('nameAr')), 'حليب');
+    await tester.tap(find.byKey(const Key('saveProduct')));
+    await settle(tester);
+    expect(find.text('حليب'), findsOneWidget, reason: 'added to the cart after saving');
+    final v = await tester.runAsync(() => s.catalog.findByBarcode('0012345678905'));
+    expect(v!.product.nameAr, 'حليب');
+    await tester.runAsync(() => s.db.close());
+  });
 }

@@ -226,9 +226,25 @@ class SyncServer {
     changes.value++;
     return _json(req, 200, {
       'token': token,
+      // Each phone its own block of internal barcodes (the computer is 000).
+      'barcodeBlock': await _barcodeBlockFor(deviceId),
       'hubId': identity!.hubId,
       'shopName': await db.readSetting('shop.name') ?? '',
     });
+  }
+
+  /// The block of internal barcodes of a phone: the same one if it pairs
+  /// again, a new one (001, 002, …) for a new phone.
+  Future<int> _barcodeBlockFor(String deviceId) async {
+    final key = 'barcode.block.$deviceId';
+    final known = int.tryParse(await db.readSetting(key) ?? '');
+    if (known != null) return known;
+    var next = int.tryParse(await db.readSetting('barcode.nextBlock') ?? '') ?? 1;
+    if (next < 1) next = 1;
+    if (next > 999) next = 999;
+    await db.writeSetting('barcode.nextBlock', '${next + 1}');
+    await db.writeSetting(key, '$next');
+    return next;
   }
 
   Future<PairedDevice?> _auth(HttpRequest req) async {

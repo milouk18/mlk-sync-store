@@ -19,6 +19,15 @@ class TooManyImagesException implements Exception {
       'TooManyImagesException: max $maxImagesPerProduct images per product';
 }
 
+/// The product has history (sales, purchases, stock, counts): deleting it
+/// would break invoices and the inventory. Archive it instead.
+class ProductHasHistoryException implements Exception {
+  ProductHasHistoryException(this.productId);
+  final String productId;
+  @override
+  String toString() => 'ProductHasHistoryException: $productId';
+}
+
 class ProductNotFoundException implements Exception {
   ProductNotFoundException(this.productId);
   final String productId;
@@ -37,6 +46,8 @@ class ProductInput {
     this.tracksExpiry = false,
     this.barcodes = const [],
     this.tierPrices = const {},
+    this.reference,
+    this.category,
   });
 
   /// Null to create a new product.
@@ -51,6 +62,10 @@ class ProductInput {
   /// Barcodes typed or scanned by the user (generated ones are kept).
   final List<String> barcodes;
   final Map<PriceTier, int> tierPrices;
+
+  /// Shop's own reference and category (optional).
+  final String? reference;
+  final String? category;
 }
 
 /// Everything a product screen needs, computed in one place.
@@ -103,6 +118,8 @@ class ProductView {
 /// one generated on the computer.
 const barcodeBlockKey = 'barcode.block';
 
+String? _blankToNull(String? s) => (s == null || s.trim().isEmpty) ? null : s.trim();
+
 class CatalogService {
   CatalogService(this.db, {this.onProductChanged, this.onCommitted});
   final AppDatabase db;
@@ -145,6 +162,8 @@ class CatalogService {
         minStock: Value(input.minStock),
         marginPercent: Value(input.marginPercent),
         tracksExpiry: Value(input.tracksExpiry),
+        reference: Value(_blankToNull(input.reference)),
+        category: Value(_blankToNull(input.category)),
         updatedAt: Value(DateTime.now()),
       );
       if (input.id == null) {
@@ -228,7 +247,9 @@ class CatalogService {
             ? const Constant(true)
             : p.archived.equals(false);
     final byName = db.select(db.products)
-      ..where((p) => (p.nameAr.like('%$q%') | p.nameFr.like('%$q%')) & visible(p))
+      ..where((p) =>
+          (p.nameAr.like('%$q%') | p.nameFr.like('%$q%') | p.reference.like('%$q%')) &
+          visible(p))
       ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
       ..limit(limit);
     ids.addAll((await byName.get()).map((p) => p.id));
@@ -276,14 +297,17 @@ class CatalogService {
     return await q.map((r) => r.read(total)).getSingle() ?? 0;
   }
 
-  /// Gives the product an internal EAN-13 (prefix 20) and returns it.
+  /// Gives the product an internal Code 128 code (`MLK` + device block +
+  /// sequence, see [internalCode128]) and returns it. The block is this
+  /// device's (000 on the computer, given by the computer to each phone),
+  /// so two linked devices never make the same code.
   Future<String> generateBarcode(String productId) {
     return _change<String>((_) => productId, () async {
-      var seq = int.tryParse(await db.readSetting('barcodeSeq') ?? '') ?? 0;
+      var seq = int.tryParse(await db.readSetting('barcode128Seq') ?? '') ?? 0;
       final block = int.tryParse(await db.readSetting(barcodeBlockKey) ?? '') ?? 0;
       while (true) {
         seq++;
-        final code = nextInternalEan13(seq: block * 10000000 + seq);
+        final code = internalCode128(block: block % 1000, seq: seq);
         final exists = await (db.select(db.productBarcodes)
               ..where((b) => b.code.equals(code)))
             .getSingleOrNull();
@@ -293,12 +317,93 @@ class CatalogService {
               productId: productId,
               isGenerated: const Value(true),
             ));
-        await db.writeSetting('barcodeSeq', '$seq');
+        await db.writeSetting('barcode128Seq', '$seq');
         await (db.update(db.products)..where((p) => p.id.equals(productId)))
             .write(ProductsCompanion(updatedAt: Value(DateTime.now())));
         return code;
       }
     });
+  }
+
+  /// Products (not archived) with the same Arabic or French name, case and
+  /// spaces ignored: shown before saving so a product is not added twice.
+  Future<List<Product>> sameName(String name, {String? exceptId}) async {
+    final n = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    if (n.isEmpty) return const [];
+    final all = await (db.select(db.products)..where((p) => p.archived.equals(false))).get();
+    String norm(String? x) => (x ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return [
+      for (final p in all)
+        if (p.id != exceptId && (norm(p.nameAr) == n || norm(p.nameFr) == n)) p
+    ];
+  }
+
+  /// True when the product appears in any sale, purchase, stock movement,
+  /// count or return: it can then only be archived, never deleted.
+  Future<bool> hasHistory(String productId) async {
+    final r = await db.customSelect(
+      'SELECT '
+      '(SELECT count(*) FROM sale_lines WHERE product_id = ?1) + '
+      '(SELECT count(*) FROM purchase_lines WHERE product_id = ?1) + '
+      '(SELECT count(*) FROM stock_movements WHERE product_id = ?1) + '
+      '(SELECT count(*) FROM stock_counts WHERE product_id = ?1) + '
+      '(SELECT count(*) FROM sale_return_lines WHERE product_id = ?1) AS n',
+      variables: [Variable.withString(productId)],
+      readsFrom: {
+        db.saleLines,
+        db.purchaseLines,
+        db.stockMovements,
+        db.stockCounts,
+        db.saleReturnLines
+      },
+    ).getSingle();
+    return r.read<int>('n') > 0;
+  }
+
+  /// Deletes a product that was never used. A product with history is
+  /// refused ([ProductHasHistoryException]): archive it instead, so invoices
+  /// and the inventory stay right.
+  Future<void> deleteProduct(String productId) async {
+    await db.transaction(() async {
+      final p = await (db.select(db.products)..where((x) => x.id.equals(productId)))
+          .getSingleOrNull();
+      if (p == null) throw ProductNotFoundException(productId);
+      if (await hasHistory(productId)) throw ProductHasHistoryException(productId);
+      await (db.delete(db.productBarcodes)..where((x) => x.productId.equals(productId))).go();
+      await (db.delete(db.productPrices)..where((x) => x.productId.equals(productId))).go();
+      await (db.delete(db.supplierPrices)..where((x) => x.productId.equals(productId))).go();
+      await (db.delete(db.productImages)..where((x) => x.productId.equals(productId))).go();
+      await (db.delete(db.batches)..where((x) => x.productId.equals(productId))).go();
+      await (db.delete(db.syncOps)
+            ..where((x) => x.productId.equals(productId) & x.state.equals('pending')))
+          .go();
+      await (db.delete(db.products)..where((x) => x.id.equals(productId))).go();
+    });
+    onCommitted?.call();
+  }
+
+  /// Categories already used, for the product form.
+  Future<List<String>> categories() async {
+    final rows = await db
+        .customSelect(
+            "SELECT DISTINCT category AS c FROM products WHERE category IS NOT NULL AND category <> '' ORDER BY category",
+            readsFrom: {db.products})
+        .get();
+    return [for (final r in rows) r.read<String>('c')];
+  }
+
+  /// Products at or under their alert level (not archived), lowest first.
+  Future<List<ProductView>> lowStock({int limit = 200}) async {
+    final rows = await db.customSelect(
+      'SELECT p.id AS id FROM products p '
+      'LEFT JOIN (SELECT product_id, SUM(qty) AS q FROM stock_movements GROUP BY product_id) m '
+      'ON m.product_id = p.id '
+      'WHERE p.archived = 0 AND coalesce(m.q, 0) <= p.min_stock '
+      'ORDER BY coalesce(m.q, 0) ASC LIMIT ?',
+      variables: [Variable.withInt(limit)],
+      readsFrom: {db.products, db.stockMovements},
+    ).get();
+    return [for (final r in rows) await productView(r.read<String>('id'))];
   }
 
   // --------------------------------------------------------------- suppliers

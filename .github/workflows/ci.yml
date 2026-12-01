@@ -1,8 +1,7 @@
 name: CI
 on:
   push:
-    # feat/barcode-inventory-sync: only the signed rebuild (signed-rebuild.yml)
-    branches-ignore: [main, feat/barcode-inventory-sync]
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -29,10 +28,11 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - name: SQLite for database tests
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
-      # Real data made by older releases (368e9c4: protocol 2, f02e34e:
-      # protocol 3) for the upgrade tests.
+      # Real data made by older releases for the upgrade tests: 368e9c4
+      # (protocol 2), f02e34e (protocol 3), 910ece7 = test-two-phones-signed
+      # (installed on the Samsung, a 360 DA invoice waiting).
       - name: Data made by older releases
-        run: bash tool/make_old_data.sh 368e9c4d4ee9e98e273e99ddf116b489e6a217df f02e34ee9607e791e6ec460ff8fd93960ef84dda
+        run: bash tool/make_old_data.sh 368e9c4d4ee9e98e273e99ddf116b489e6a217df f02e34ee9607e791e6ec460ff8fd93960ef84dda 910ece7dced8d5ea9c52f350ad5338ac85e153f0
       - run: flutter test -r expanded --timeout 120s
         timeout-minutes: 15
       # The phone ⇄ computer link must work with no internet, only the
@@ -48,6 +48,14 @@ jobs:
   android:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      release_signed: ${{ steps.verify.outputs.release_signed }}
+    env:
+      # Certificate of every APK installed so far on the shop's phones
+      # (test-barcode-count-sync, test-two-phones-signed): an update must
+      # carry the same one, or Android refuses it.
+      RELEASE_CERT_SHA256: 8aeb1c43a2c5c33554eaf0bc8113ad166d0e380fad11e640addf72a881ea6e6a
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,9 +65,31 @@ jobs:
       - run: bash tool/bootstrap.sh
       - run: flutter pub get
       - run: if grep -q build_runner pubspec.yaml; then dart run build_runner build --delete-conflicting-outputs; fi
-      # Same signing key on every run, so a new test build installs over
-      # the old one (otherwise Android refuses: "App not installed").
-      - uses: actions/cache@v4
+      # Release signing key: the repository secret when it exists (never
+      # printed), else — only on feat/barcode-inventory-sync — the copy in
+      # that branch's Actions cache (restore only: never a new key).
+      - name: Release signing key from the repository secret
+        id: secret
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Release signing key from this branch's cache
+        if: steps.secret.outputs.found != 'true' && github.ref == 'refs/heads/feat/barcode-inventory-sync'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-test-signing-key-v1
+          fail-on-cache-miss: true
+      # Other branches without the secret: a branch test key (never
+      # published as an update).
+      - name: Branch test key
+        if: steps.secret.outputs.found != 'true' && github.ref != 'refs/heads/feat/barcode-inventory-sync'
+        uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: android-test-signing-key-v1
@@ -69,6 +99,31 @@ jobs:
           mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MLK-Sync-Store-test.apk
           mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MLK-Sync-Store-test-32bit.apk
           ls -la *.apk
+          sha256sum *.apk
+      - name: Verify certificate, id, version, camera permission, new code
+        id: verify
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=MLK-Sync-Store-test.apk
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          echo "certificate SHA-256: $CERT"
+          BADGE=$("$BT/aapt2" dump badging "$APK")
+          echo "$BADGE" | grep -E "^package:|uses-permission: name='android.permission.CAMERA'"
+          echo "$BADGE" | grep -q "name='com.mlk.syncstore'"
+          echo "$BADGE" | grep -q "versionCode='2002'"
+          echo "$BADGE" | grep -q "uses-permission: name='android.permission.CAMERA'"
+          N=$(unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -a -c 'sale_return_lines' || true)
+          echo "new code (sale_return_lines) in libapp.so: $N"; [ "$N" -ge 1 ]
+          if [ "$CERT" = "$RELEASE_CERT_SHA256" ]; then
+            echo "release_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_signed=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ steps.secret.outputs.found }}" = "true" ] || [ "$GITHUB_REF" = "refs/heads/feat/barcode-inventory-sync" ]; then
+              echo "WRONG RELEASE CERTIFICATE: not publishing"; exit 1
+            fi
+            echo "branch test key: this APK is not published as an update"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: mlk-sync-store-apk
@@ -77,7 +132,7 @@ jobs:
 
   windows:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && inputs.windows || contains(github.event.head_commit.message, '[windows]')
+    if: github.ref != 'refs/heads/feat/barcode-inventory-sync' && (github.event_name == 'workflow_dispatch' && inputs.windows || contains(github.event.head_commit.message, '[windows]'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,9 +155,19 @@ jobs:
   # Direct download links for testing (fixed URLs, no GitHub login needed):
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-test.apk
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
+  # test-smart-barcode-stable: the Windows build comes from the run on
+  # fix/smart-barcode-full-stability, the APK from the run of the SAME
+  # commit on feat/barcode-inventory-sync (where the release key is). An APK
+  # is published only when it carries the release certificate. Only commits
+  # marked [release] publish, so the tag points to the commit that built the
+  # files.
   publish-test:
     needs: [android, windows]
-    if: always() && needs.android.result == 'success' && (github.ref == 'refs/heads/feat/phase1-foundation' || github.ref == 'refs/heads/feat/local-wifi-sync' || github.ref == 'refs/heads/feat/shop-sync-ready' || github.ref == 'refs/heads/fix/keyed-shell-navigation' || github.ref == 'refs/heads/test/lost-ack-once' || github.ref == 'refs/heads/feat/barcode-inventory-sync' || github.ref == 'refs/heads/test/two-phones-count')
+    if: >-
+      always() && needs.android.result == 'success' &&
+      contains(github.event.head_commit.message, '[release]') &&
+      (github.ref == 'refs/heads/fix/smart-barcode-full-stability' ||
+       github.ref == 'refs/heads/feat/barcode-inventory-sync')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,27 +175,30 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
-      - name: Rename files
+      - name: Files to publish
         run: |
-          mv out/mlk-sync-store-apk/*.apk .
-          if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
-            mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip MLK-Sync-Store-Windows.zip
+          mkdir -p pub
+          if [ "${{ needs.android.outputs.release_signed }}" = "true" ]; then
+            mv out/mlk-sync-store-apk/*.apk pub/
           fi
-          ls -la
+          if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
+            mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip pub/MLK-Sync-Store-Windows.zip
+          fi
+          ls -la pub
+          sha256sum pub/* || true
+          [ -n "$(ls -A pub)" ] || { echo "nothing to publish"; exit 1; }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/test/two-phones-count' && 'test-two-phones-count' || github.ref == 'refs/heads/feat/barcode-inventory-sync' && 'test-barcode-count-sync' || github.ref == 'refs/heads/test/lost-ack-once' && 'test-lost-ack-once' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'test-shop-sync-nav' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'test-shop-sync' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
+          tag_name: test-smart-barcode-stable
           target_commitish: ${{ github.sha }}
-          name: ${{ github.ref == 'refs/heads/test/two-phones-count' && 'نسخة تجريبية — هاتفان وجرد وساعة الهاتف' || github.ref == 'refs/heads/feat/barcode-inventory-sync' && 'نسخة تجريبية — جرد الحاسوب مع فواتير الهاتف المتأخرة' || github.ref == 'refs/heads/test/lost-ack-once' && 'نسخة تجريبية — فاتورة الهاتف تصل مرة واحدة' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'نسخة تجريبية — إصلاح التنقل والفواتير' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
+          name: نسخة تجريبية — الباركود الذكي والاستقرار
           prerelease: true
           body: |
-            نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).
-            - هاتف أندرويد: MLK-Sync-Store-test.apk (للهواتف القديمة جداً: MLK-Sync-Store-test-32bit.apk)
+            نسخة للتجربة. تُثبَّت كتحديث فوق test-two-phones-signed (نفس شهادة التوقيع، versionCode 2002) مع بقاء البيانات.
+            - هاتف أندرويد 64-بت (Samsung M36): MLK-Sync-Store-test.apk
+            - هاتف 32-بت قديم: MLK-Sync-Store-test-32bit.apk
             - حاسوب Windows: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
-          files: |
-            MLK-Sync-Store-test.apk
-            MLK-Sync-Store-test-32bit.apk
-            MLK-Sync-Store-Windows.zip
+          files: pub/*
           fail_on_unmatched_files: false
 
   # Real screenshots of the app (approved font), pushed to the

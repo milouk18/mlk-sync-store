@@ -191,6 +191,12 @@ void main() {
           Future<int> n(AppDatabase db, String sql) async =>
               (await db.customSelect(sql).getSingle()).read<int>('n');
           expect(await n(h, "SELECT count(*) AS n FROM sales WHERE id = '$waitingSale'"), 1, reason: when);
+          expect(await n(h, "SELECT total_centimes AS n FROM sales WHERE id = '$waitingSale'"), 36000,
+              reason: '$when: the waiting 360 DA invoice, unchanged');
+          expect(await n(h, "SELECT count(*) AS n FROM stock_movements WHERE ref_id = '$waitingSale'"),
+              greaterThanOrEqualTo(1));
+          expect(await n(h, "SELECT coalesce(sum(qty), 0) AS n FROM stock_movements WHERE ref_id = '$waitingSale'"), -2,
+              reason: '$when: deducted once');
           expect(await n(h, "SELECT count(*) AS n FROM sales WHERE id = '$sentSale'"), 1, reason: when);
           expect(await n(h, 'SELECT count(*) AS n FROM sales'), 2, reason: when);
           expect(await n(p, 'SELECT count(*) AS n FROM sales'), 2, reason: '$when: phone history kept');

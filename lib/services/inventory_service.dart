@@ -316,7 +316,7 @@ class InventoryService {
     final close = await (db.select(m)
           ..where((x) =>
               x.productId.equals(c.productId) &
-              x.kind.isIn(const ['sale', 'adjust']) &
+              x.kind.isIn(const ['sale', 'adjust', 'return']) &
               x.deviceId.isNotIn(['local', c.deviceId]) &
               x.at.isBiggerOrEqualValue(c.at.subtract(window + margin)) &
               x.at.isSmallerOrEqualValue(c.at.add(margin)))
@@ -480,6 +480,8 @@ class InventoryService {
             purchased += q;
           case 'sale':
             sold += -q;
+          case 'return':
+            sold -= q; // brought back: sold net
           case 'count':
             counted += q;
           default: // adjust, hub_base

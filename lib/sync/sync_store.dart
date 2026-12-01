@@ -76,8 +76,11 @@ abstract final class OpKinds {
   static const product = 'product';
   static const stockAdjust = 'stock_adjust';
   static const stockCount = 'stock_count';
+
+  /// Goods brought back / invoice cancelled (after sales: it refers to one).
+  static const saleReturn = 'sale_return';
   static const catalog = [product];
-  static const stock = [stockAdjust, stockCount];
+  static const stock = [stockAdjust, stockCount, saleReturn];
 }
 
 /// The computer refused a sale; the phone keeps it and shows why.
@@ -146,10 +149,50 @@ class SyncStore {
     return ops.isEmpty ? null : ops.first.lastError;
   }
 
+  /// Sales and changes already confirmed by the computer.
+  Future<int> syncedCount() async {
+    final r = await db.customSelect(
+      "SELECT (SELECT count(*) FROM sync_outbox WHERE state = 'synced') + "
+      "(SELECT count(*) FROM sync_ops WHERE state = 'synced') AS n",
+      readsFrom: {db.syncOutbox, db.syncOps},
+    ).getSingle();
+    return r.read<int>('n');
+  }
+
+  /// Waiting items the computer refused, with its reason.
+  Future<List<({String kind, String id, String error, int attempts})>> errors() async {
+    final rows = await db.customSelect(
+      "SELECT 'sale' AS k, sale_id AS id, last_error AS e, attempts AS a FROM sync_outbox "
+      "WHERE state = 'pending' AND last_error IS NOT NULL "
+      "UNION ALL SELECT kind, id, last_error, attempts FROM sync_ops "
+      "WHERE state = 'pending' AND last_error IS NOT NULL",
+      readsFrom: {db.syncOutbox, db.syncOps},
+    ).get();
+    return [
+      for (final r in rows)
+        (kind: r.read<String>('k'), id: r.read<String>('id'), error: r.read<String>('e'), attempts: r.read<int>('a'))
+    ];
+  }
+
+  /// «Retry»: forgets the refusals so everything waiting is sent again
+  /// (nothing is applied twice: the computer keeps one copy of each).
+  Future<void> clearErrors() => db.transaction(() async {
+        await db.customUpdate('UPDATE sync_outbox SET last_error = NULL WHERE state = \'pending\'',
+            updates: {db.syncOutbox});
+        await db.customUpdate('UPDATE sync_ops SET last_error = NULL WHERE state = \'pending\'',
+            updates: {db.syncOps});
+      });
+
   Future<bool> _linked() async => await db.readSetting(LinkKeys.token) != null;
 
-  /// Gives a linked phone its own block of internal barcodes.
-  Future<void> ensureBarcodeBlock() async {
+  /// Gives a linked phone its own block of internal barcodes: the one the
+  /// computer assigned when pairing ([assigned]), else one derived from
+  /// this phone's id (older computers).
+  Future<void> ensureBarcodeBlock({int? assigned}) async {
+    if (assigned != null && assigned > 0 && assigned < 1000) {
+      await db.writeSetting(barcodeBlockKey, '$assigned');
+      return;
+    }
     if (await db.readSetting(barcodeBlockKey) != null) return;
     final h = sha256.convert(utf8.encode(await deviceId())).toString();
     await db.writeSetting(barcodeBlockKey, '${100 + int.parse(h.substring(0, 6), radix: 16) % 900}');
@@ -216,6 +259,26 @@ class SyncStore {
     await db.into(db.syncOps).insert(
         SyncOpsCompanion.insert(
             id: opId, kind: kind, productId: Value(productId), payload: jsonEncode(payload)),
+        mode: InsertMode.insertOrIgnore);
+  }
+
+  /// Called inside a return's transaction: queues it for the computer.
+  Future<void> enqueueReturnIfLinked(String returnId) async {
+    if (!await _linked()) return;
+    final r = await (db.select(db.saleReturns)..where((x) => x.id.equals(returnId))).getSingle();
+    final lines = await (db.select(db.saleReturnLines)..where((x) => x.returnId.equals(returnId))).get();
+    final moves = await (db.select(db.stockMovements)
+          ..where((x) => x.refId.equals(returnId) & x.kind.equals('return')))
+        .get();
+    await db.into(db.syncOps).insert(
+        SyncOpsCompanion.insert(
+            id: returnId,
+            kind: OpKinds.saleReturn,
+            payload: jsonEncode({
+              'return': r.toJson(),
+              'lines': [for (final l in lines) l.toJson()],
+              'movements': [for (final m in moves) m.toJson()],
+            })),
         mode: InsertMode.insertOrIgnore);
   }
 
@@ -388,7 +451,7 @@ class SyncStore {
           "SELECT m.product_id AS p, SUM(m.qty) AS q FROM stock_movements m "
           "WHERE (m.kind = 'sale' AND m.ref_id IN "
           "(SELECT sale_id FROM sync_outbox WHERE state = 'synced')) "
-          "OR (m.kind IN ('adjust', 'count') AND m.ref_id IN "
+          "OR (m.kind IN ('adjust', 'count', 'return') AND m.ref_id IN "
           "(SELECT id FROM sync_ops WHERE state = 'synced')) "
           "GROUP BY m.product_id",
           readsFrom: {db.stockMovements, db.syncOutbox, db.syncOps},
@@ -528,6 +591,8 @@ class SyncStore {
             await _applyAdjust(id, body, fromDevice, clockOffset);
           case OpKinds.stockCount:
             await _applyCount(id, body, fromDevice, clockOffset);
+          case OpKinds.saleReturn:
+            await _applyReturn(id, body, fromDevice, clockOffset);
           default:
             throw SyncRejected('unknown_op');
         }
@@ -567,6 +632,8 @@ class SyncStore {
       tracksExpiry: Value(p.tracksExpiry),
       expiryAlertDays: Value(p.expiryAlertDays),
       archived: Value(p.archived),
+      reference: Value(p.reference),
+      category: Value(p.category),
       updatedAt: Value(DateTime.now()),
     );
     final n = await (db.update(db.products)..where((x) => x.id.equals(p.id))).write(fields);
@@ -660,6 +727,51 @@ class SyncStore {
     await db.into(db.movementTimeRanges).insertOnConflictUpdate(MovementTimeRangesCompanion.insert(
         refId: m.refId!, productId: m.productId, deviceId: deviceId, earliest: lo, latest: hi));
     return a;
+  }
+
+  /// Goods brought back on a phone's invoice: the invoice must already be on
+  /// the computer (sales are sent before returns); never more than is left.
+  Future<void> _applyReturn(String opId, Map<String, dynamic> body, String fromDevice,
+      Duration clockOffset) async {
+    final raw = body['return'];
+    if (raw is! Map) throw SyncRejected('bad_return');
+    final r = SaleReturn.fromJson(raw.cast<String, dynamic>());
+    if (r.id != opId) throw SyncRejected('bad_return');
+    final sale = await (db.select(db.sales)..where((x) => x.id.equals(r.saleId))).getSingleOrNull();
+    if (sale == null) throw SyncRejected('unknown_sale');
+    final qty = <String, int>{};
+    for (final l in (body['lines'] as List? ?? const [])) {
+      final line = SaleReturnLine.fromJson((l as Map).cast<String, dynamic>());
+      if (line.returnId != r.id || line.qty <= 0) throw SyncRejected('bad_return');
+      qty[line.productId] = (qty[line.productId] ?? 0) + line.qty;
+    }
+    final movementIds = <String, String>{};
+    for (final m in (body['movements'] as List? ?? const [])) {
+      final mv = StockMovement.fromJson((m as Map).cast<String, dynamic>());
+      if (mv.kind != 'return' || mv.refId != r.id) throw SyncRejected('bad_movement');
+      movementIds[mv.productId] = mv.id;
+    }
+    for (final p in qty.keys) {
+      await _knownProduct(p);
+    }
+    try {
+      await SaleService(db).applyReturn(
+        returnId: r.id,
+        saleId: r.saleId,
+        qtyByProduct: qty,
+        cancelAll: r.cancelsSale,
+        at: r.at.add(clockOffset),
+        note: r.note,
+        deviceId: fromDevice,
+        movementIds: movementIds,
+      );
+    } on ReturnTooLargeException {
+      throw SyncRejected('return_too_large');
+    } on SaleCancelledException {
+      throw SyncRejected('sale_cancelled');
+    } on ArgumentError {
+      throw SyncRejected('bad_return');
+    }
   }
 
   /// A phone said it has sent everything it recorded up to [checkedAt]

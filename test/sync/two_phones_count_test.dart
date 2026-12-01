@@ -386,4 +386,65 @@ void main() {
       await s.close();
     }, timeout: t);
   }
+
+  // ------------------- smart barcode / numbers / returns across two phones
+  test('two phones: own barcode blocks and invoice numbers, never the same', () async {
+    final s = await Store.open(['Samsung A', 'Samsung B']);
+    final a = s.phone('Samsung A'), b = s.phone('Samsung B');
+    final blockA = await a.db.readSetting(barcodeBlockKey);
+    final blockB = await b.db.readSetting(barcodeBlockKey);
+    expect({blockA, blockB}, {'1', '2'}, reason: 'given by the computer, in pairing order');
+    // Codes made on each device for new products.
+    final hubCode = await s.computer.catalog.generateBarcode(s.oil);
+    final pa = await a.services.catalog.saveProduct(const ProductInput(nameAr: 'منتج أ'));
+    final pb = await b.services.catalog.saveProduct(const ProductInput(nameAr: 'منتج ب'));
+    final codeA = await a.services.catalog.generateBarcode(pa);
+    final codeB = await b.services.catalog.generateBarcode(pb);
+    expect(hubCode, 'MLK0000000001');
+    expect(codeA, 'MLK0010000001');
+    expect(codeB, 'MLK0020000001');
+    // Invoices.
+    await a.sell(1, at: a.now());
+    await b.sell(1, at: b.now());
+    await a.sync(times: 2);
+    await b.sync(times: 2);
+    final numbers = (await s.hubDb.select(s.hubDb.sales).get()).map((x) => x.number).toSet();
+    expect(numbers, {'001-000001', '002-000001'});
+    // The products made on the phones reached the computer with their codes.
+    expect((await s.computer.catalog.findByBarcode(codeA))!.product.nameAr, 'منتج أ');
+    expect((await s.computer.catalog.findByBarcode(codeB))!.product.nameAr, 'منتج ب');
+    await s.close();
+  }, timeout: t);
+
+  test('return on the phone, answer lost: stock corrected once on both', () async {
+    final s = await Store.open(['Samsung A']);
+    final a = s.phones.single;
+    final sale = await a.sell(3, at: a.now());
+    await a.sync(times: 2);
+    expect(await s.hubStock(), 7);
+    await a.cable.unplug();
+    await a.services.sales.returnItems(sale, qtyByProduct: {s.oil: 2});
+    expect(await a.stock(), 9);
+    s.hub.dropAcksAfterSave = 1;
+    await a.cable.plug();
+    final st = await a.sync();
+    expect(st.pending, 1, reason: 'answer lost: still waiting on the phone');
+    expect(await s.hubStock(), 9, reason: 'the computer saved it');
+    await a.restart();
+    await a.sync(times: 2);
+    final r = await s.result();
+    report('phoneReturn_lostAck', r);
+    expect(r['hub'], 9);
+    expect(r['phone[Samsung A]'], 9);
+    expect(await one(s.hubDb, 'SELECT count(*) AS n FROM sale_returns'), 1);
+    expect(await one(s.hubDb, "SELECT coalesce(sum(qty), 0) AS n FROM stock_movements WHERE kind = 'return'"), 2);
+    // Cancel what is left: back to 10, invoice marked on the computer.
+    await a.services.sales.returnItems(sale, cancelAll: true);
+    await a.sync(times: 2);
+    expect(await s.hubStock(), 10);
+    expect(await a.stock(), 10);
+    expect((await (s.hubDb.select(s.hubDb.sales)..where((x) => x.id.equals(sale))).getSingle()).cancelledAt,
+        isNotNull);
+    await s.close();
+  }, timeout: t);
 }

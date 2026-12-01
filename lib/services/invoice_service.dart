@@ -13,7 +13,20 @@ class InvoiceSummary {
     required this.deviceId,
     this.deviceName,
     this.syncState,
+    this.number,
+    this.cancelledAt,
+    this.returnedCentimes = 0,
   });
+
+  /// Invoice number (older invoices have none: the start of their id).
+  final String? number;
+  final DateTime? cancelledAt;
+
+  /// Amount of goods brought back on this invoice.
+  final int returnedCentimes;
+
+  String get displayNumber => number ?? id.substring(0, 8).toUpperCase();
+  bool get cancelled => cancelledAt != null;
 
   final String id;
   final DateTime at;
@@ -37,7 +50,8 @@ class InvoiceSummary {
 }
 
 class InvoiceLine {
-  const InvoiceLine(this.productName, this.qty, this.unitPriceCentimes);
+  const InvoiceLine(this.productName, this.qty, this.unitPriceCentimes, {this.productId = ''});
+  final String productId;
   final String productName;
   final int qty;
   final int unitPriceCentimes;
@@ -50,7 +64,8 @@ class InvoiceService {
   final AppDatabase db;
 
   Selectable<InvoiceSummary> _query(int limit) => db.customSelect(
-        'SELECT s.id, s.at, s.total_centimes, s.method, s.device_id, '
+        'SELECT s.id, s.at, s.total_centimes, s.method, s.device_id, s.number, s.cancelled_at, '
+        '(SELECT coalesce(sum(r.total_centimes), 0) FROM sale_returns r WHERE r.sale_id = s.id) AS returned, '
         'd.name AS device_name, o.state AS sync_state, '
         '(SELECT coalesce(sum(l.qty), 0) FROM sale_lines l WHERE l.sale_id = s.id) AS items '
         'FROM sales s '
@@ -58,7 +73,7 @@ class InvoiceService {
         'LEFT JOIN sync_outbox o ON o.sale_id = s.id '
         'ORDER BY s.at DESC, s.rowid DESC LIMIT ?',
         variables: [Variable.withInt(limit)],
-        readsFrom: {db.sales, db.saleLines, db.pairedDevices, db.syncOutbox},
+        readsFrom: {db.sales, db.saleLines, db.pairedDevices, db.syncOutbox, db.saleReturns},
       ).map((r) => InvoiceSummary(
             id: r.read<String>('id'),
             at: r.read<DateTime>('at'),
@@ -68,7 +83,18 @@ class InvoiceService {
             deviceId: r.read<String>('device_id'),
             deviceName: r.readNullable<String>('device_name'),
             syncState: r.readNullable<String>('sync_state'),
+            number: r.readNullable<String>('number'),
+            cancelledAt: r.readNullable<DateTime>('cancelled_at'),
+            returnedCentimes: r.read<int>('returned'),
           ));
+
+  /// One invoice by id (null when unknown).
+  Future<InvoiceSummary?> byId(String saleId) async {
+    for (final s in await recent(limit: 100000)) {
+      if (s.id == saleId) return s;
+    }
+    return null;
+  }
 
   Future<List<InvoiceSummary>> recent({int limit = 200}) => _query(limit).get();
 
@@ -87,6 +113,7 @@ class InvoiceService {
               : r.readTable(db.products).nameAr,
           r.readTable(db.saleLines).qty,
           r.readTable(db.saleLines).unitPriceCentimes,
+          productId: r.readTable(db.saleLines).productId,
         ),
     ];
   }

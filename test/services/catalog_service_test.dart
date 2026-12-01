@@ -5,6 +5,7 @@ import 'package:mlk_sync_store/data/database.dart';
 import 'package:mlk_sync_store/domain/barcode.dart';
 import 'package:mlk_sync_store/domain/pricing.dart';
 import 'package:mlk_sync_store/services/catalog_service.dart';
+import 'package:mlk_sync_store/services/purchase_service.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -83,11 +84,11 @@ void main() {
     expect(prices.single.unitCostCentimes, 12500);
   });
 
-  test('generated barcode is a valid internal EAN-13 and can be found', () async {
+  test('generated barcode is an internal Code 128 code and can be found', () async {
     final id = await catalog.saveProduct(const ProductInput(nameAr: 'خبز'));
     final code = await catalog.generateBarcode(id);
-    expect(code, startsWith('20'));
-    expect(isValidEan13(code), isTrue);
+    expect(code, 'MLK0000000001');
+    expect(isInternalCode(code), isTrue);
     expect((await catalog.findByBarcode(code))!.product.id, id);
 
     final second = await catalog.generateBarcode(id);
@@ -136,8 +137,52 @@ void main() {
     final id = await catalog.saveProduct(const ProductInput(nameAr: 'خبز'));
     await db.writeSetting(barcodeBlockKey, '123');
     final code = await catalog.generateBarcode(id);
-    expect(code, startsWith('201230'));
-    expect(isValidEan13(code), isTrue);
+    expect(code, 'MLK1230000001');
+  });
+
+  test('leading zeros of a barcode are kept when saved and found', () async {
+    final id = await catalog.saveProduct(
+        const ProductInput(nameAr: 'حليب', barcodes: ['0012345678905', '00000000017']));
+    expect((await catalog.productView(id)).barcodes.toSet(), {'0012345678905', '00000000017'});
+    expect((await catalog.findByBarcode('0012345678905'))!.product.id, id);
+    expect((await catalog.findByBarcode('00000000017'))!.product.id, id);
+  });
+
+  test('several barcodes for one product, all found', () async {
+    final id = await catalog.saveProduct(
+        const ProductInput(nameAr: 'ماء', barcodes: ['6130000000046', '96385074', 'ABC-123']));
+    for (final c in ['6130000000046', '96385074', 'ABC-123']) {
+      expect((await catalog.findByBarcode(c))?.product.id, id, reason: c);
+    }
+  });
+
+  test('delete: refused with history (archive instead), allowed when never used', () async {
+    final used = await oil();
+    final sup = await catalog.addSupplier(name: 'م');
+    await PurchaseService(db).recordPurchase(supplierId: sup, lines: [PurchaseLineInput(used, 3, 100)]);
+    expect(await catalog.hasHistory(used), isTrue);
+    await expectLater(catalog.deleteProduct(used), throwsA(isA<ProductHasHistoryException>()));
+    expect(await catalog.productView(used), isNotNull);
+
+    final fresh = await catalog.saveProduct(
+        const ProductInput(nameAr: 'خطأ', barcodes: ['96385074'], tierPrices: {PriceTier.retail: 100}));
+    await catalog.generateBarcode(fresh);
+    await catalog.deleteProduct(fresh);
+    expect(await catalog.findByBarcode('96385074'), isNull);
+    await expectLater(catalog.productView(fresh), throwsA(isA<ProductNotFoundException>()));
+  });
+
+  test('same name warned, reference searchable, categories listed, low stock', () async {
+    final id = await catalog.saveProduct(const ProductInput(
+        nameAr: 'زيت', reference: 'REF-77', category: 'مواد غذائية', minStock: 5));
+    expect((await catalog.sameName('  زيت ')).single.id, id);
+    expect(await catalog.sameName('زيت', exceptId: id), isEmpty);
+    expect((await catalog.searchProducts('REF-77')).single.product.id, id);
+    expect(await catalog.categories(), ['مواد غذائية']);
+    expect((await catalog.lowStock()).single.product.id, id, reason: 'stock 0 ≤ 5');
+    final v = await catalog.productView(id);
+    expect(v.product.reference, 'REF-77');
+    expect(v.product.category, 'مواد غذائية');
   });
 
   test('unknown barcode returns null', () async {

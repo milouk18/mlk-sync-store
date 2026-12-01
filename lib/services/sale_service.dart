@@ -81,14 +81,169 @@ class CashSummary {
 
 DateTime _dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// More units brought back than are left on the invoice.
+class ReturnTooLargeException implements Exception {
+  ReturnTooLargeException(this.productId, this.left);
+  final String productId;
+  final int left;
+  @override
+  String toString() => 'ReturnTooLargeException: $productId, $left left';
+}
+
+class SaleCancelledException implements Exception {
+  SaleCancelledException(this.saleId);
+  final String saleId;
+  @override
+  String toString() => 'SaleCancelledException: $saleId';
+}
+
+/// What is left on an invoice for one product (sold − already returned).
+class ReturnableLine {
+  const ReturnableLine(this.productId, this.sold, this.returned, this.unitPriceCentimes);
+  final String productId;
+  final int sold;
+  final int returned;
+  final int unitPriceCentimes;
+  int get left => sold - returned;
+}
+
 class SaleService {
-  SaleService(this.db, {this.onSaleInTransaction}) : catalog = CatalogService(db);
+  SaleService(this.db, {this.onSaleInTransaction, this.onReturnInTransaction, this.onCommitted})
+      : catalog = CatalogService(db);
   final AppDatabase db;
   final CatalogService catalog;
 
   /// Runs inside the sale's transaction (the phone queues the sale for the
   /// shop computer here, so a saved sale is never missing from the queue).
   final Future<void> Function(String saleId)? onSaleInTransaction;
+
+  /// Same for a return / cancellation.
+  final Future<void> Function(String returnId)? onReturnInTransaction;
+
+  /// After a return is saved (a linked phone syncs right away).
+  final void Function()? onCommitted;
+
+  /// Next invoice number of this device: `<block>-<sequence>`, the block
+  /// being 000 on the computer and the one the computer gave each phone, so
+  /// numbers never repeat across the shop's devices.
+  Future<String> nextInvoiceNumber() async {
+    final block = int.tryParse(await db.readSetting(barcodeBlockKey) ?? '') ?? 0;
+    final seq = (int.tryParse(await db.readSetting('sale.seq') ?? '') ?? 0) + 1;
+    await db.writeSetting('sale.seq', '$seq');
+    return '${(block % 1000).toString().padLeft(3, '0')}-${seq.toString().padLeft(6, '0')}';
+  }
+
+  /// Per product of the invoice: sold, already returned, unit price.
+  Future<List<ReturnableLine>> returnable(String saleId) async {
+    final rows = await db.customSelect(
+      'SELECT l.product_id AS p, SUM(l.qty) AS sold, MIN(l.unit_price_centimes) AS price, '
+      '(SELECT coalesce(SUM(r.qty), 0) FROM sale_return_lines r '
+      ' JOIN sale_returns h ON h.id = r.return_id '
+      ' WHERE h.sale_id = ?1 AND r.product_id = l.product_id) AS ret '
+      'FROM sale_lines l WHERE l.sale_id = ?1 GROUP BY l.product_id',
+      variables: [Variable.withString(saleId)],
+      readsFrom: {db.saleLines, db.saleReturnLines, db.saleReturns},
+    ).get();
+    return [
+      for (final r in rows)
+        ReturnableLine(r.read<String>('p'), r.read<int>('sold'), r.read<int>('ret'),
+            r.read<int>('price')),
+    ];
+  }
+
+  /// Goods brought back on an invoice: [qtyByProduct] units of each product
+  /// come back into stock. [cancelAll] brings back everything left and marks
+  /// the invoice cancelled. Never more than what is left on the invoice.
+  Future<String> returnItems(String saleId,
+      {Map<String, int> qtyByProduct = const {},
+      bool cancelAll = false,
+      String? note,
+      DateTime? at}) async {
+    final id = await db.transaction(() async {
+      final returnId = newId();
+      await applyReturn(
+        returnId: returnId,
+        saleId: saleId,
+        qtyByProduct: qtyByProduct,
+        cancelAll: cancelAll,
+        note: note,
+        at: at ?? DateTime.now(),
+      );
+      await onReturnInTransaction?.call(returnId);
+      return returnId;
+    });
+    onCommitted?.call();
+    return id;
+  }
+
+  /// Writes a return (also used by the computer for returns made on a
+  /// phone, with [deviceId] = that phone and the phone's movement ids).
+  /// Call inside a transaction.
+  Future<void> applyReturn({
+    required String returnId,
+    required String saleId,
+    required Map<String, int> qtyByProduct,
+    required bool cancelAll,
+    required DateTime at,
+    String? note,
+    String deviceId = 'local',
+    Map<String, String> movementIds = const {},
+  }) async {
+    final sale = await (db.select(db.sales)..where((s) => s.id.equals(saleId))).getSingleOrNull();
+    if (sale == null) throw ArgumentError.value(saleId, 'saleId', 'unknown invoice');
+    if (sale.cancelledAt != null) throw SaleCancelledException(saleId);
+    final lines = {for (final l in await returnable(saleId)) l.productId: l};
+    final wanted = <String, int>{};
+    if (cancelAll) {
+      for (final l in lines.values) {
+        if (l.left > 0) wanted[l.productId] = l.left;
+      }
+    } else {
+      qtyByProduct.forEach((p, q) {
+        if (q > 0) wanted[p] = q;
+      });
+    }
+    if (wanted.isEmpty) throw ArgumentError.value(qtyByProduct, 'qtyByProduct', 'nothing to return');
+    var total = 0;
+    for (final e in wanted.entries) {
+      final l = lines[e.key];
+      if (l == null || e.value > l.left) throw ReturnTooLargeException(e.key, l?.left ?? 0);
+      total += e.value * l.unitPriceCentimes;
+    }
+    await db.into(db.saleReturns).insert(SaleReturnsCompanion.insert(
+          id: Value(returnId),
+          saleId: saleId,
+          at: Value(at),
+          totalCentimes: total,
+          cancelsSale: Value(cancelAll),
+          note: Value(note),
+          deviceId: Value(deviceId),
+        ));
+    for (final e in wanted.entries) {
+      await db.into(db.saleReturnLines).insert(SaleReturnLinesCompanion.insert(
+            returnId: returnId,
+            productId: e.key,
+            qty: e.value,
+            unitPriceCentimes: lines[e.key]!.unitPriceCentimes,
+            deviceId: Value(deviceId),
+          ));
+      await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
+            id: Value(movementIds[e.key] ?? newId()),
+            productId: e.key,
+            qty: e.value,
+            kind: 'return',
+            refId: Value(returnId),
+            at: Value(at),
+            deviceId: Value(deviceId),
+          ));
+      await (db.update(db.products)..where((p) => p.id.equals(e.key)))
+          .write(ProductsCompanion(updatedAt: Value(DateTime.now())));
+    }
+    if (cancelAll) {
+      await (db.update(db.sales)..where((s) => s.id.equals(saleId)))
+          .write(SalesCompanion(cancelledAt: Value(at)));
+    }
+  }
 
   Future<String> addCustomer({required String name, String? phone}) async {
     final id = newId();
@@ -133,6 +288,7 @@ class SaleService {
       final saleId = newId();
       await db.into(db.sales).insert(SalesCompanion.insert(
             id: Value(saleId),
+            number: Value(await nextInvoiceNumber()),
             at: Value(when),
             totalCentimes: total,
             method: payment.method.name,

@@ -54,4 +54,38 @@ void main() {
     expect(barcodeVariants('6130000000011'), ['6130000000011']);
     expect(barcodeVariants('  '), isEmpty);
   });
+
+  group('checksum (EAN-13, EAN-8, UPC-A, UPC-E)', () {
+    test('valid codes, leading zeros kept', () {
+      expect(checkBarcode('4006381333931'), BarcodeCheck.valid);
+      expect(checkBarcode('0012345678905'), BarcodeCheck.valid);
+      expect(normalizeBarcode('0012345678905'), '0012345678905');
+      expect(checkBarcode('96385074'), BarcodeCheck.valid); // EAN-8
+      expect(checkBarcode('036000291452'), BarcodeCheck.valid); // UPC-A
+      expect(checkBarcode('01234565'), BarcodeCheck.valid); // UPC-E
+      expect(upcEToUpcA('01234565'), '012345000065');
+      expect(checkBarcode('٤٠٠٦٣٨١٣٣٣٩٣١'), BarcodeCheck.valid);
+    });
+
+    test('a wrong check digit is caught', () {
+      expect(checkBarcode('4006381333932'), BarcodeCheck.badChecksum);
+      expect(checkBarcode('96385075'), BarcodeCheck.badChecksum);
+      expect(checkBarcode('036000291453'), BarcodeCheck.badChecksum);
+    });
+
+    test('codes without check digit', () {
+      expect(checkBarcode('MLK0010000042'), BarcodeCheck.noChecksum);
+      expect(checkBarcode('ABC-123'), BarcodeCheck.noChecksum);
+      expect(checkBarcode('12345'), BarcodeCheck.noChecksum);
+    });
+  });
+
+  test('internal Code 128: MLK + device block + sequence', () {
+    expect(internalCode128(block: 0, seq: 1), 'MLK0000000001');
+    expect(internalCode128(block: 7, seq: 42), 'MLK0070000042');
+    expect(isInternalCode('MLK0070000042'), isTrue);
+    expect(isInternalCode('2000000000015'), isTrue, reason: 'older internal EAN-13');
+    expect(isInternalCode('6130000000011'), isFalse);
+    expect(() => internalCode128(block: 1000, seq: 1), throwsRangeError);
+  });
 }

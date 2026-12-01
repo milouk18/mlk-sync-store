@@ -19,7 +19,10 @@ class Services {
     // again automatically until the computer confirms it).
     catalog = CatalogService(db,
         onProductChanged: sync.enqueueProductIfLinked, onCommitted: client?.kick);
-    sales = SaleService(db, onSaleInTransaction: sync.enqueueIfLinked);
+    sales = SaleService(db,
+        onSaleInTransaction: sync.enqueueIfLinked,
+        onReturnInTransaction: sync.enqueueReturnIfLinked,
+        onCommitted: client?.kick);
     inventory = InventoryService(db,
         onStockOp: sync.enqueueStockOpIfLinked, onCommitted: client?.kick);
   }

@@ -237,6 +237,44 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
         ),
       );
 
+  /// Sent / waiting / refused, and «retry».
+  Widget _queueCard(SyncStatus s) {
+    final t = context.t;
+    final store = client.store;
+    return FutureBuilder(
+      key: ValueKey('${s.pending}-${s.lastSyncAt}-${s.rejectedReason}'),
+      future: Future.wait([store.syncedCount(), store.errors()]),
+      builder: (context, snap) {
+        final synced = snap.data?[0] as int? ?? 0;
+        final errors = (snap.data?[1] as List?)?.cast<({String kind, String id, String error, int attempts})>() ??
+            const [];
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${t['queueSent']}: $synced  ·  ${t['queueWaiting']}: ${s.pending}  ·  ${t['queueErrors']}: ${errors.length}',
+                  key: const Key('queueCounts')),
+              for (final e in errors.take(5))
+                Text('• ${t['op_${e.kind}']}: ${t['r_${e.error}'] == 'r_${e.error}' ? e.error : t['r_${e.error}']} (${e.attempts})',
+                    style: const TextStyle(fontSize: 12)),
+              if (errors.isNotEmpty)
+                TextButton.icon(
+                  key: const Key('retryErrors'),
+                  onPressed: () async {
+                    await store.clearErrors();
+                    await client.refresh();
+                    await client.syncNow();
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: Text(t['retry']),
+                ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _syncPeriod(PeriodKind kind) async {
     final t = context.t;
     var period = Period.of(kind, DateTime.now());
@@ -287,6 +325,7 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
       ),
       if (s.problem != null)
         _problem(problemText(t, s.problem!, reason: s.rejectedReason)),
+      _queueCard(s),
       const SizedBox(height: 8),
       FilledButton.icon(
         onPressed: () => client.syncNow(),

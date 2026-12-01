@@ -311,7 +311,7 @@ class SyncClient {
       shopName: '${res['shopName'] ?? info.shopName}',
     ).save(db);
     if (previousHub != res['hubId']) await db.writeSetting(LinkKeys.rev, '');
-    await store.ensureBarcodeBlock();
+    await store.ensureBarcodeBlock(assigned: (res['barcodeBlock'] as num?)?.toInt());
     _api = null;
     status.value = SyncStatus(state: LinkState.connecting, pending: await store.pendingCount());
     return syncNow();

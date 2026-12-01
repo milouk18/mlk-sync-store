@@ -12,6 +12,7 @@ import '../../services/catalog_service.dart';
 import '../../services/sale_service.dart';
 import '../../sync/sync_client.dart';
 import '../common.dart';
+import '../products/product_edit_page.dart';
 import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
@@ -20,6 +21,9 @@ class _Line {
   _Line(this.view);
   final ProductView view;
   int qty = 1;
+
+  /// Price typed by the seller for this sale (null: the tier's price).
+  int? price;
 }
 
 /// The checkout screen, built for speed with a barcode scanner and keys:
@@ -68,34 +72,126 @@ class _SalePageState extends State<SalePage> {
   int priceOf(ProductView v) =>
       v.tierPrices[tier] ?? v.tierPrices[PriceTier.retail] ?? 0;
 
-  bool belowCost(ProductView v) {
-    final c = v.actualCostCentimes;
-    return c != null && isBelowCost(sellCentimes: priceOf(v), costCentimes: c);
+  int linePrice(_Line l) => l.price ?? priceOf(l.view);
+
+  bool belowCost(_Line l) {
+    final c = l.view.actualCostCentimes;
+    return c != null && isBelowCost(sellCentimes: linePrice(l), costCentimes: c);
   }
 
-  int get total => lines.fold(0, (a, l) => a + l.qty * priceOf(l.view));
+  int get total => lines.fold(0, (a, l) => a + l.qty * linePrice(l));
+
+  /// Finds the product of a scanned/typed code: added to the cart, or null.
+  Future<({ProductView? view, bool archived})> _lookup(String text) async {
+    final catalog = ServicesScope.of(context).catalog;
+    var view = await catalog.findByBarcode(text);
+    if (view == null) {
+      final found = await catalog.searchProducts(text.trim(), limit: 2);
+      if (found.length == 1) view = found.first;
+    }
+    if (view != null && view.product.archived) return (view: null, archived: true);
+    return (view: view, archived: false);
+  }
+
+  /// Unknown code: offer to create the product with it, then sell it.
+  Future<void> _offerNewProduct(String code) async {
+    final t = context.t;
+    final add = await confirmDialog(context,
+        title: '${t['notFound']}: $code', body: t['addProductWithCode'], ok: t['addProduct']);
+    if (!add || !mounted) return;
+    final id = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (_) => ProductEditPage(initialBarcode: code)));
+    if (id == null || !mounted) return _focusScan();
+    final v = await ServicesScope.of(context).catalog.productView(id);
+    if (mounted) _add(v);
+    _focusScan();
+  }
+
+  /// Camera, continuous: each product read goes into the cart.
+  Future<void> _scanWithCamera() async {
+    final t = context.t;
+    final unknown = await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => BarcodeScanPage(onCode: (code) async {
+              final r = await _lookup(code);
+              if (!mounted) return const ScanOutcome('');
+              if (r.archived) return ScanOutcome(t['productArchived']);
+              if (r.view == null) return ScanOutcome('${t['notFound']}: $code', close: true);
+              _add(r.view!);
+              return ScanOutcome('${t['addedToCart']}: ${r.view!.nameFor(context.lang)}');
+            })));
+    if (unknown != null && mounted) await _offerNewProduct(unknown);
+  }
+
+  /// Change quantity and price of a line before confirming.
+  Future<void> _editLine(int i) async {
+    final t = context.t;
+    final l = lines[i];
+    final qty = TextEditingController(text: '${l.qty}');
+    final price = TextEditingController(text: (linePrice(l) / 100).toStringAsFixed(0));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(l.view.nameFor(context.lang)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            key: const Key('lineQty'),
+            controller: qty,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: t['quantity']),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('linePrice'),
+            controller: price,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: t['price']),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
+          FilledButton(
+              key: const Key('lineSave'),
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(t['save'])),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final q = int.tryParse(normalizeBarcode(qty.text));
+    final p = parseDzd(normalizeBarcode(price.text));
+    if (q == null || q <= 0 || p == null || p < 0) {
+      context.toast(t['invalidNumber']);
+      return;
+    }
+    setState(() {
+      l.qty = q;
+      l.price = p == priceOf(l.view) ? null : p;
+      selected = i;
+    });
+  }
 
   void _focusScan() => scanFocus.requestFocus();
 
   Future<void> _onScan(String text) async {
     final q = text.trim();
     if (q.isEmpty) return;
-    final catalog = ServicesScope.of(context).catalog;
     // Scanner or camera: the code, cleaned (Arabic digits, Enter, Tab…).
-    var view = await catalog.findByBarcode(q);
-    if (view == null) {
-      final found = await catalog.searchProducts(q, limit: 2);
-      if (found.length == 1) view = found.first;
-    }
+    final r = await _lookup(q);
     if (!mounted) return;
-    if (view == null) {
-      context.toast('${context.t['notFound']}: ${normalizeBarcode(q)}');
-    } else if (view.product.archived) {
-      context.toast(context.t['productArchived']);
-    } else {
-      _add(view);
-    }
     scan.clear();
+    if (r.archived) {
+      context.toast(context.t['productArchived']);
+    } else if (r.view == null) {
+      final code = normalizeBarcode(q);
+      // A code (not a name being typed): offer to add the product.
+      if (RegExp(r'^[0-9A-Za-z\-]{4,}$').hasMatch(code) && RegExp(r'\d').hasMatch(code)) {
+        await _offerNewProduct(code);
+        return;
+      }
+      context.toast('${context.t['notFound']}: $code');
+    } else {
+      _add(r.view!);
+    }
     _focusScan();
   }
 
@@ -184,7 +280,7 @@ class _SalePageState extends State<SalePage> {
     if (payment == null) return;
 
     var allowBelowCost = false;
-    if (lines.any((l) => belowCost(l.view))) {
+    if (lines.any(belowCost)) {
       allowBelowCost = await confirmDialog(context,
           title: t['belowCostTitle'],
           body: t['belowCostBody'],
@@ -196,7 +292,7 @@ class _SalePageState extends State<SalePage> {
     final sales = ServicesScope.of(context).sales;
     final input = [
       for (final l in lines)
-        SaleLineInput(l.view.product.id, l.qty, priceOf(l.view)),
+        SaleLineInput(l.view.product.id, l.qty, linePrice(l)),
     ];
     SaleResult? result;
     try {
@@ -331,7 +427,13 @@ class _SalePageState extends State<SalePage> {
           decoration: InputDecoration(
             hintText: t['scanHint'],
             prefixIcon: const Icon(Icons.qr_code_scanner),
-            suffixIcon: cameraScanAvailable ? ScanBarcodeButton(onCode: _onScan) : null,
+            suffixIcon: cameraScanAvailable
+                ? IconButton(
+                    key: const Key('cameraScan'),
+                    tooltip: t['scanWithCamera'],
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    onPressed: _scanWithCamera)
+                : null,
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: Brand.primary, width: 2),
@@ -376,8 +478,8 @@ class _SalePageState extends State<SalePage> {
   Widget _lineTile(int i) {
     final t = context.t;
     final l = lines[i];
-    final price = priceOf(l.view);
-    final below = belowCost(l.view);
+    final price = linePrice(l);
+    final below = belowCost(l);
     return Material(
       color: i == selected
           ? const Color(0xFFE7F3EE)
@@ -386,6 +488,7 @@ class _SalePageState extends State<SalePage> {
               : Colors.transparent,
       child: ListTile(
         onTap: () => setState(() => selected = i),
+        onLongPress: () => _editLine(i),
         title: Text(l.view.nameFor(context.lang),
             style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(
@@ -412,6 +515,12 @@ class _SalePageState extends State<SalePage> {
               selected = i;
               _changeQty(1);
             },
+          ),
+          IconButton(
+            key: Key('editLine-$i'),
+            tooltip: t['editLine'],
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editLine(i),
           ),
           SizedBox(
             width: 96,

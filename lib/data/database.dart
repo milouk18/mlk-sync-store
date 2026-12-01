@@ -338,7 +338,10 @@ class AppDatabase extends _$AppDatabase {
 
   /// The app's on-device database file.
   factory AppDatabase.open() =>
-      AppDatabase(driftDatabase(name: 'mlk_sync_store'));
+      AppDatabase(driftDatabase(
+          // Own file: this test line installs next to the other build and
+          // must never open its database (different tables).
+          name: 'mlk_sync_store_inventory'));
 
   @override
   int get schemaVersion => 3;

@@ -116,7 +116,7 @@ jobs:
         with:
           tag_name: ${{ github.ref == 'refs/heads/feat/inventory-sync' && 'test-inventory-sync' || github.ref == 'refs/heads/test/lost-ack-once' && 'test-lost-ack-once' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'test-shop-sync-nav' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'test-shop-sync' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
           target_commitish: ${{ github.sha }}
-          name: ${{ github.ref == 'refs/heads/feat/inventory-sync' && 'نسخة تجريبية — الجرد ومزامنة المخزن والباركود' || github.ref == 'refs/heads/test/lost-ack-once' && 'نسخة تجريبية — فاتورة الهاتف تصل مرة واحدة' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'نسخة تجريبية — إصلاح التنقل والفواتير' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
+          name: ${{ github.ref == 'refs/heads/feat/inventory-sync' && 'نسخة تجريبية — الجرد ومزامنة المخزن والباركود (تطبيق مستقل: MLK الجرد)' || github.ref == 'refs/heads/test/lost-ack-once' && 'نسخة تجريبية — فاتورة الهاتف تصل مرة واحدة' || github.ref == 'refs/heads/fix/keyed-shell-navigation' && 'نسخة تجريبية — إصلاح التنقل والفواتير' || github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
           prerelease: true
           body: |
             نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).

@@ -16,6 +16,10 @@ if ! grep -q 'applicationIdSuffix' "$G"; then
   fi
 fi
 grep -q 'com.mlk.syncstore' "$G" || { echo "applicationId not set in $G"; exit 1; }
+# Test line «MLK الجرد»: its own app on the phone, next to the other
+# MLK Sync Store build (no uninstall, no shared data).
+sed -i 's/applicationId = "com.mlk.syncstore"/applicationId = "com.mlk.syncstore.inventory"/; s/applicationId "com.mlk.syncstore"/applicationId "com.mlk.syncstore.inventory"/' "$G"
+grep -q 'com.mlk.syncstore.inventory' "$G" || { echo "inventory applicationId not set in $G"; exit 1; }
 
 # Phone ⇄ computer link: network (release builds don't get it by default)
 # and camera for scanning the pairing QR code.
@@ -25,3 +29,11 @@ for perm in INTERNET CAMERA ACCESS_NETWORK_STATE ACCESS_WIFI_STATE; do
     sed -i "0,/<application/s//<uses-permission android:name=\"android.permission.$perm\"\/>\n    <application/" "$M"
 done
 grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missing in $M"; exit 1; }
+sed -i 's/android:label="[^"]*"/android:label="MLK الجرد"/' "$M"
+grep -q 'android:label="MLK الجرد"' "$M" || { echo "label not set in $M"; exit 1; }
+
+# Windows window title of the test line.
+W=windows/runner/main.cpp
+if [ -f "$W" ]; then
+  sed -i 's/L"mlk_sync_store"/L"MLK Sync Store - Inventaire (test)"/' "$W"
+fi

@@ -121,7 +121,7 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textDirection: TextDirection.ltr,
             decoration: InputDecoration(
-                labelText: t['computerAddress'], hintText: '192.168.1.5:47321'),
+                labelText: t['computerAddress'], hintText: '192.168.1.5:47331'),
           ),
           TextField(
             controller: code,

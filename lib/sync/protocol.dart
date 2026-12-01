@@ -10,10 +10,12 @@ const syncProtocol = 2;
 const protocolHeader = 'x-mlk-protocol';
 
 /// TCP port the shop computer listens on (another one is picked if busy).
-const defaultHubPort = 47321;
+/// This test line («MLK الجرد») uses its own ports, so it can run next to
+/// the other MLK Sync Store build on the same computer and network.
+const defaultHubPort = 47331;
 
 /// UDP port used to find the computer again when its address changed.
-const discoveryPort = 47322;
+const discoveryPort = 47332;
 
 /// How long a pairing code shown on the computer stays valid.
 const pairingCodeLifetime = Duration(minutes: 5);
@@ -109,7 +111,7 @@ bool safeEquals(String a, String b) {
 }
 
 /// What the QR on the computer contains:
-/// `mlksync://pair?h=192.168.1.5,10.0.0.4&p=47321&c=123456&f=<sha256>&n=<shop>`
+/// `mlksync://pair?h=192.168.1.5,10.0.0.4&p=47331&c=123456&f=<sha256>&n=<shop>`
 class PairingInfo {
   const PairingInfo({
     required this.hosts,
@@ -162,7 +164,7 @@ class PairingInfo {
   }
 }
 
-/// Parses an address typed by hand: `192.168.1.5` or `192.168.1.5:47321`.
+/// Parses an address typed by hand: `192.168.1.5` or `192.168.1.5:47331`.
 /// Null when it is not an IPv4/IPv6 address.
 ({String host, int port})? parseManualAddress(String raw) {
   var s = raw.trim();

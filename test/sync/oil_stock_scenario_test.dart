@@ -92,7 +92,9 @@ void main() {
     await until(() async => seenOnComputer.contains('زيت'), 'computer list shows «زيت»');
     expect((await hubCatalog.findByBarcode('0613000000017'))!.product.id, oil,
         reason: 'barcode kept as text with its leading zero');
-    await until(() async => client.status.value.allSynced, 'phone: all confirmed');
+    // Confirmed in the phone's database (the status alone may be from an
+    // earlier round).
+    await until(() async => await phone.sync.pendingCount() == 0, 'phone: all confirmed');
     expect(await phone.inventory.stockOf(oil), 10);
 
     // ---- 2. Network cut, 2 out, phone app restarted.
@@ -119,7 +121,8 @@ void main() {
     hub.dropAcksAfterSave = 1;
     await cable.plug();
     await client.start(); // automatic: timer only, no button
-    await until(() async => client.status.value.allSynced, 'phone: stock-out confirmed');
+    await until(() async => await phone.sync.pendingCount() == 0 && client.status.value.allSynced,
+        'phone: stock-out confirmed');
     expect(hub.dropAcksAfterSave, 0, reason: 'the confirmation really was lost once');
 
     Future<void> checkBoth(int stock, {required int outs, int counts = 0}) async {

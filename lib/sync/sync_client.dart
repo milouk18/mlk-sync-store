@@ -269,6 +269,12 @@ class SyncClient {
     _timer = null;
   }
 
+  /// Waits until the round in progress (if any) is over.
+  Future<void> idle() async {
+    final r = _running;
+    if (r != null) await r;
+  }
+
   /// Sync soon (after a sale).
   void kick() => unawaited(syncNow());
 
@@ -336,7 +342,13 @@ class SyncClient {
       try {
         do {
           _again = false;
-          await _round();
+          try {
+            await _round();
+          } catch (e) {
+            // Never an uncaught error from a background round (for example
+            // the database closed while a round was finishing).
+            debugPrint('sync round stopped: $e');
+          }
         } while (_again);
       } finally {
         _running = null;
@@ -419,13 +431,19 @@ class SyncClient {
       // phone from retrying on the next round.
       final e = err is SyncFailure ? err : SyncFailure(SyncProblem.serverError, '$err');
       if (err is! SyncFailure) debugPrint('sync round: $err');
+      var pending = status.value.pending;
+      String? reason = status.value.rejectedReason;
+      try {
+        pending = await store.pendingCount();
+        reason = await store.pendingError();
+      } catch (_) {}
       status.value = SyncStatus(
         state: e.problem == SyncProblem.unpaired ? LinkState.unpaired : LinkState.offline,
-        pending: await store.pendingCount(),
+        pending: pending,
         problem: e.problem,
         lastSyncAt: status.value.lastSyncAt,
         shopName: link.shopName,
-        rejectedReason: await store.pendingError(),
+        rejectedReason: reason,
       );
     }
   }

@@ -118,6 +118,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     client.dispose();
+    await client.idle(); // the timer's last round, if one is running
     expect(client.status.value.allSynced, isTrue, reason: 'confirmed on the resend');
     final entry = await (phoneDb.select(phoneDb.syncOutbox)
           ..where((o) => o.saleId.equals(saleId)))

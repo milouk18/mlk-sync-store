@@ -25,3 +25,18 @@ for perm in INTERNET CAMERA ACCESS_NETWORK_STATE ACCESS_WIFI_STATE; do
     sed -i "0,/<application/s//<uses-permission android:name=\"android.permission.$perm\"\/>\n    <application/" "$M"
 done
 grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missing in $M"; exit 1; }
+
+# Android lint crashes inside a plugin (image_picker_android:
+# lintVitalAnalyzeRelease, NoSuchMethodError in the lint tool itself). The
+# check is not needed to build: switch it off for every module.
+R=android/build.gradle.kts
+[ -f "$R" ] || R=android/build.gradle
+if ! grep -q 'lintVital' "$R"; then
+  cat >> "$R" <<'GRADLE'
+
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+GRADLE
+fi
+grep -q 'lintVital' "$R" || { echo "lintVital switch missing in $R"; exit 1; }

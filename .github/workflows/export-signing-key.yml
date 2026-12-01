@@ -1,0 +1,38 @@
+# One-off, approved by the owner: moves the Android signing key (certificate
+# 8aeb1c43…) out of this branch's Actions cache, ENCRYPTED, so it can be kept
+# as the repository secret ANDROID_KEYSTORE_B64 instead of the cache. Only
+# ciphertext is printed: a random AES-256 key encrypted with RSA-OAEP-SHA256
+# (tool/signing_key_export.pub.pem) + the keystore encrypted with that key.
+name: Export signing key (encrypted)
+on:
+  push:
+    branches: [feat/barcode-inventory-sync]
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    if: contains(github.event.head_commit.message, '[export-key]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signing key (restore only)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-test-signing-key-v1
+          fail-on-cache-miss: true
+      - name: Encrypt and print ciphertext only
+        run: |
+          set -euo pipefail
+          umask 077
+          D=$(mktemp -d)
+          openssl rand -hex 32 > "$D/k"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -in ~/.android/debug.keystore -out "$D/ks.enc" -pass file:"$D/k"
+          openssl pkeyutl -encrypt -pubin -inkey tool/signing_key_export.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+            -in "$D/k" -out "$D/k.enc"
+          echo "MLK-KEY-BEGIN $(base64 -w0 "$D/k.enc") $(base64 -w0 "$D/ks.enc") MLK-KEY-END"
+          shred -u "$D/k" || true

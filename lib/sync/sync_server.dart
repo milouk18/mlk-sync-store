@@ -248,13 +248,24 @@ class SyncServer {
   }
 
   /// Computer clock − phone clock for this request, kept for the phone.
+  /// A jump larger than the clock margin means the phone's clock was
+  /// changed: the old offset is kept until the phone sent everything.
   Future<Duration> _clockOffset(HttpRequest req, PairedDevice device) async {
     final ms = int.tryParse(req.headers.value(clockHeader) ?? '');
     if (ms == null) return Duration(milliseconds: device.clockOffsetMs ?? 0);
     final offset = DateTime.now().millisecondsSinceEpoch - ms;
-    if (device.clockOffsetMs == null || (device.clockOffsetMs! - offset).abs() > 1000) {
-      await (db.update(db.pairedDevices)..where((d) => d.id.equals(device.id)))
-          .write(PairedDevicesCompanion(clockOffsetMs: Value(offset)));
+    final old = device.clockOffsetMs;
+    if (old == null || (old - offset).abs() > 1000) {
+      final marginMs = 1000 *
+          (int.tryParse(await db.readSetting(CountSettings.marginKey) ?? '') ??
+              CountSettings.marginDefault);
+      final jumped = old != null && (old - offset).abs() > marginMs;
+      await (db.update(db.pairedDevices)..where((d) => d.id.equals(device.id))).write(
+          PairedDevicesCompanion(
+              clockOffsetMs: Value(offset),
+              clockPrevOffsetMs: jumped && device.clockPrevOffsetMs == null
+                  ? Value(old)
+                  : const Value.absent()));
     }
     return Duration(milliseconds: offset);
   }

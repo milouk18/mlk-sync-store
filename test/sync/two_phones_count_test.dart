@@ -4,6 +4,13 @@
 //
 // Times «10 minutes before / after the count» are the invoices' dates (the
 // test does not wait 10 minutes). Each case prints one `RESULT` line.
+//
+// Before the fix (commit f9510a9, CI run 46616057553), the phone clock
+// changed while cut off was taken at face value:
+//   clock moved 2 h back,  sale 10 min before the count: 6, diff −2, approved
+//   clock moved 2 h ahead, sale 10 min after the count: 10, diff +2, approved
+// (the two other clock cases, two phones in both orders, the lost answer
+// and the upgrades already gave the expected numbers).
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -287,7 +294,8 @@ void main() {
     await pause();
     await a.cable.unplug();
     await a.sell(2, at: a.now()); // …then the phone sold, off the network
-    await pause();
+    // Clearly before the count (closer than the window would ask a recount).
+    await Future<void>.delayed(const Duration(milliseconds: 3500));
     await s.computer.inventory.recordCount(s.oil, 8);
     await pause();
 

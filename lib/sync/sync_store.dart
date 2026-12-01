@@ -454,7 +454,8 @@ class SyncStore {
           if (m.qty >= 0 || m.kind != 'sale' || m.refId != sale.id) {
             throw SyncRejected('bad_movement');
           }
-          await _insertOut(m.copyWith(at: m.at.add(clockOffset)), fromDevice);
+          await _insertOut(
+              m.copyWith(at: await _phoneTime(m, fromDevice, clockOffset)), fromDevice);
         }
 
         for (final l in lines) {
@@ -604,7 +605,8 @@ class SyncStore {
       throw SyncRejected('bad_movement');
     }
     await _knownProduct(m.productId);
-    final clean = m.copyWith(batchId: const Value(null), at: m.at.add(clockOffset));
+    final clean = m.copyWith(
+        batchId: const Value(null), at: await _phoneTime(m, fromDevice, clockOffset));
     if (m.qty < 0) {
       await _insertOut(clean, fromDevice);
     } else {
@@ -637,6 +639,29 @@ class SyncStore {
     );
   }
 
+  static DateTime _notAfterNow(DateTime t) {
+    final now = DateTime.now();
+    return t.isAfter(now) ? now : t;
+  }
+
+  /// When a phone movement happened, on the computer's clock. If the
+  /// phone's clock was changed while it was cut off, the movement may have
+  /// been recorded with the old clock or the new one: both times are kept
+  /// as a range (never later than now: it has just arrived), and the
+  /// movement gets a time inside it.
+  Future<DateTime> _phoneTime(StockMovement m, String deviceId, Duration offset) async {
+    final current = m.at.add(offset);
+    final d = await (db.select(db.pairedDevices)..where((x) => x.id.equals(deviceId)))
+        .getSingleOrNull();
+    final prev = d?.clockPrevOffsetMs;
+    if (prev == null || m.refId == null) return current;
+    final a = _notAfterNow(current), b = _notAfterNow(m.at.add(Duration(milliseconds: prev)));
+    final lo = a.isBefore(b) ? a : b, hi = a.isBefore(b) ? b : a;
+    await db.into(db.movementTimeRanges).insertOnConflictUpdate(MovementTimeRangesCompanion.insert(
+        refId: m.refId!, productId: m.productId, deviceId: deviceId, earliest: lo, latest: hi));
+    return a;
+  }
+
   /// A phone said it has sent everything it recorded up to [checkedAt]
   /// (its clock): count drafts waiting for it may be approved now.
   Future<int> phoneComplete(String deviceId, DateTime checkedAt, Duration clockOffset) async {
@@ -647,6 +672,11 @@ class SyncStore {
     if (d.completeUntil == null || d.completeUntil!.isBefore(until)) {
       await (db.update(db.pairedDevices)..where((x) => x.id.equals(deviceId)))
           .write(PairedDevicesCompanion(completeUntil: Value(until)));
+    }
+    // Everything recorded before the clock change has arrived.
+    if (d.clockPrevOffsetMs != null) {
+      await (db.update(db.pairedDevices)..where((x) => x.id.equals(deviceId)))
+          .write(const PairedDevicesCompanion(clockPrevOffsetMs: Value(null)));
     }
     return InventoryService(db).settleDrafts();
   }

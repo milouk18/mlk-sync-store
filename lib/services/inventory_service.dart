@@ -322,7 +322,18 @@ class InventoryService {
               x.at.isSmallerOrEqualValue(c.at.add(margin)))
           ..limit(1))
         .get();
-    if (close.isNotEmpty) {
+    // Phone movements whose time is only known as a range (clock changed
+    // while cut off) that may fall on either side of the count.
+    final r = db.movementTimeRanges;
+    final unsure = await (db.select(r)
+          ..where((x) =>
+              x.productId.equals(c.productId) &
+              x.deviceId.isNotIn(['local', c.deviceId]) &
+              x.earliest.isSmallerOrEqualValue(c.at.add(margin)) &
+              x.latest.isBiggerOrEqualValue(c.at.subtract(window + margin)))
+          ..limit(1))
+        .get();
+    if (close.isNotEmpty || unsure.isNotEmpty) {
       await (db.update(db.stockCounts)..where((x) => x.id.equals(c.id))).write(
           StockCountsCompanion(
               status: const Value(CountStatus.recount),

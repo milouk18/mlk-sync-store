@@ -209,6 +209,21 @@ class StockCounts extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// Computer side: a phone movement whose real time is only known to lie
+/// between [earliest] and [latest] (the phone's clock was changed while it
+/// was cut off). A count inside this range cannot be approved.
+@DataClassName('MovementTimeRange')
+class MovementTimeRanges extends Table {
+  TextColumn get refId => text()();
+  TextColumn get productId => text()();
+  TextColumn get deviceId => text()();
+  DateTimeColumn get earliest => dateTime()();
+  DateTimeColumn get latest => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {refId, productId};
+}
+
 /// Phone side: product changes and stock changes waiting to be confirmed by
 /// the shop computer (same idea as [SyncOutbox] for sales). The id is also
 /// the `refId` of the stock movement it carries, so the computer stores it
@@ -278,6 +293,11 @@ class PairedDevices extends Table {
   /// Computer clock − phone clock, measured on each request (ms).
   IntColumn get clockOffsetMs => integer().nullable()();
 
+  /// The phone's clock was changed while it was cut off: the offset before
+  /// the change, kept until the phone has sent everything recorded before
+  /// (those times may be on either clock).
+  IntColumn get clockPrevOffsetMs => integer().nullable()();
+
   /// Computer time up to which this phone has sent everything it recorded
   /// (it said so with nothing left waiting).
   DateTimeColumn get completeUntil => dateTime().nullable()();
@@ -316,6 +336,7 @@ class Settings extends Table {
     StockCounts,
     SyncOps,
     AppliedOps,
+    MovementTimeRanges,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -326,7 +347,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -360,6 +381,15 @@ class AppDatabase extends _$AppDatabase {
             }
             if (!await _hasColumn('paired_devices', 'complete_until')) {
               await m.addColumn(pairedDevices, pairedDevices.completeUntil);
+            }
+          }
+          // v5: phone clock changed while cut off.
+          if (from < 5) {
+            if (!await _hasColumn('paired_devices', 'clock_prev_offset_ms')) {
+              await m.addColumn(pairedDevices, pairedDevices.clockPrevOffsetMs);
+            }
+            if (!await _hasTable('movement_time_ranges')) {
+              await m.createTable(movementTimeRanges);
             }
           }
         },

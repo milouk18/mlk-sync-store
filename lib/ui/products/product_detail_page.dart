@@ -27,6 +27,7 @@ class ProductDetailPage extends StatefulWidget {
 class _ProductDetailPageState extends State<ProductDetailPage> {
   ProductView? view;
   List<Supplier> suppliers = [];
+  List<StockMovement> moves = [];
 
   @override
   void initState() {
@@ -38,10 +39,12 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     final s = ServicesScope.of(context);
     final v = await s.catalog.productView(widget.productId);
     final sup = await s.catalog.suppliers();
+    final mv = await s.inventory.movementsOf(widget.productId);
     if (!mounted) return;
     setState(() {
       view = v;
       suppliers = sup;
+      moves = mv;
     });
   }
 
@@ -354,6 +357,29 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         ]),
         const SizedBox(height: 12),
         _images(v),
+        if (moves.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          ExpansionTile(
+            key: const Key('movements'),
+            tilePadding: EdgeInsets.zero,
+            title: Text('${t['stockMovements']} (${moves.length})',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            children: [
+              for (final m in moves)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(m.qty >= 0 ? Icons.south_west : Icons.north_east,
+                      color: m.qty >= 0 ? Brand.primary : Brand.danger),
+                  title: Text(t['mv_${m.kind}']),
+                  subtitle: Text(
+                      '${fmtDate(m.at)} ${m.at.hour.toString().padLeft(2, '0')}:${m.at.minute.toString().padLeft(2, '0')}'),
+                  trailing: Text(m.qty > 0 ? '+${m.qty}' : '${m.qty}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 16),
         Wrap(spacing: 12, runSpacing: 12, children: [
           for (final tier in PriceTier.values)

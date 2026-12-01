@@ -101,4 +101,13 @@ void main() {
     expect((await inv.report(p)).lines, isEmpty);
     expect((await inv.report(p, includeArchived: true)).lines.single.archived, isTrue);
   });
+
+  test('stock movements of a product, newest first', () async {
+    await buy(10, DateTime(2026, 11, 2, 9));
+    await inv.adjustStock(oil, -2, at: DateTime(2026, 11, 3, 9));
+    await inv.recordCount(oil, 7, at: DateTime(2026, 11, 4, 9));
+    final m = await inv.movementsOf(oil);
+    expect(m.map((x) => x.kind), ['count', 'adjust', 'purchase']);
+    expect(m.map((x) => x.qty), [-1, -2, 10]);
+  });
 }

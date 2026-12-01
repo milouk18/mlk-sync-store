@@ -416,6 +416,15 @@ class InventoryService {
       (db.update(db.products)..where((p) => p.id.equals(productId)))
           .write(ProductsCompanion(updatedAt: Value(DateTime.now())));
 
+  /// Latest stock movements of a product (purchase, sale, return, in/out,
+  /// count), newest first; the computer's base copy on a phone is left out.
+  Future<List<StockMovement>> movementsOf(String productId, {int limit = 30}) =>
+      (db.select(db.stockMovements)
+            ..where((m) => m.productId.equals(productId) & m.kind.equals('hub_base').not())
+            ..orderBy([(m) => OrderingTerm.desc(m.at), (m) => OrderingTerm.desc(m.createdAt)])
+            ..limit(limit))
+          .get();
+
   /// Counts approved for a product, newest first.
   Future<List<StockCount>> countsOf(String productId, {Period? period}) =>
       (db.select(db.stockCounts)

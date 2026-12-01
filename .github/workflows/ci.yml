@@ -28,6 +28,10 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - name: SQLite for database tests
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
+      # Real data made by older releases (368e9c4: protocol 2, f02e34e:
+      # protocol 3) for the upgrade tests.
+      - name: Data made by older releases
+        run: bash tool/make_old_data.sh 368e9c4d4ee9e98e273e99ddf116b489e6a217df f02e34ee9607e791e6ec460ff8fd93960ef84dda
       - run: flutter test -r expanded --timeout 120s
         timeout-minutes: 15
       # The phone ⇄ computer link must work with no internet, only the

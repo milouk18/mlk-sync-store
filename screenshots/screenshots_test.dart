@@ -174,4 +174,48 @@ void main() {
     await settle(tester);
     await shot(tester, '7-suppliers-phone');
   });
+
+  testWidgets('inventory screens', (tester) async {
+    final s = await openApp(tester, desktop, 1);
+    await tester.tap(find.text('الجرد').first);
+    await settle(tester);
+    await shot(tester, '8-inventory-report-desktop');
+
+    // A count in progress: oil one missing, coffee one extra.
+    await tester.runAsync(() async {
+      final inv = s.inventory;
+      final all = await s.catalog.searchProducts('');
+      String id(String name) => all.firstWhere((v) => v.product.nameAr == name).product.id;
+      final c = await inv.startCount();
+      await inv.setCounted(c, id('زيت مائدة 5 لتر'), 18);
+      await inv.setCounted(c, id('سكر 1 كغ'), 40);
+      await inv.setCounted(c, id('قهوة 250 غ'), 11);
+    });
+    await tester.tap(find.text('جرد فعلي').first);
+    await settle(tester);
+    await shot(tester, '9-inventory-count-desktop');
+  });
+
+  testWidgets('inventory phone screens', (tester) async {
+    await openApp(tester, phone, 2);
+    await tester.tap(find.text('المنتجات').first);
+    await settle(tester);
+    await tester.tap(find.text('زيت مائدة 5 لتر'));
+    await settle(tester);
+    await shot(tester, '10-product-stock-actions-phone');
+
+    await tester.tap(find.byKey(const Key('stockOut')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('moveQty')), '2');
+    await settle(tester);
+    await shot(tester, '11-stock-out-phone');
+    await tester.tap(find.byKey(const Key('moveOk')));
+    await settle(tester);
+    await tester.pageBack();
+    await settle(tester);
+
+    await tester.tap(find.text('الجرد').first);
+    await settle(tester);
+    await shot(tester, '12-inventory-report-phone');
+  });
 }

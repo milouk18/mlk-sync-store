@@ -132,7 +132,7 @@ jobs:
   # `screenshots` branch so they can be viewed or shared.
   screenshots:
     needs: test
-    if: github.ref == 'refs/heads/feat/phase1-foundation'
+    if: github.ref == 'refs/heads/feat/phase1-foundation' || github.ref == 'refs/heads/feat/inventory-sync'
     runs-on: ubuntu-latest
     permissions:
       contents: write

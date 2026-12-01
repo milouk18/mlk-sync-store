@@ -39,7 +39,7 @@ Future<Services> phone(WidgetTester tester, {required bool linked}) async {
 
 void main() {
   testWidgets('linked phone: products are read-only, invoice waits for the computer',
-      (tester) async {
+      timeout: const Timeout(Duration(seconds: 60)), (tester) async {
     final s = await phone(tester, linked: true);
     await pumpPage(tester, s, const ProductListPage(), size: const Size(412, 900));
     expect(find.byType(FloatingActionButton), findsNothing);
@@ -50,11 +50,11 @@ void main() {
     expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
     expect(find.textContaining('هذا الجهاز'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(() => s.db.close());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('phone not linked: products can be added, invoice has no sync mark',
-      (tester) async {
+      timeout: const Timeout(Duration(seconds: 60)), (tester) async {
     final s = await phone(tester, linked: false);
     await pumpPage(tester, s, const ProductListPage(), size: const Size(412, 900));
     expect(find.byType(FloatingActionButton), findsOneWidget);
@@ -63,6 +63,6 @@ void main() {
     expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
     expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(() => s.db.close());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

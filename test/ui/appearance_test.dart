@@ -55,8 +55,8 @@ void main() {
     expect(look!.value.background, BackgroundKind.sand);
 
     // Saved: a new start finds the same look.
-    final again = await tester.runAsync(() => AppearanceController.load(db));
-    expect(again!.value.mode, ThemeMode.dark);
+    final again = (await tester.runAsync(() => AppearanceController.load(db)))!;
+    expect(again.value.mode, ThemeMode.dark);
     expect(again.value.paletteId, 'blue');
     expect(again.value.background, BackgroundKind.sand);
 

@@ -116,7 +116,7 @@ class BackupService {
         'device': Platform.operatingSystem,
         'protected': password != null && password.isNotEmpty,
       };
-      return _sealInBackground(raw, header, password);
+      return await _sealInBackground(raw, header, password);
     } finally {
       await work.delete(recursive: true);
     }

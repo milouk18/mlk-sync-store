@@ -234,10 +234,7 @@ class _SalePageState extends State<SalePage> {
   /// Tells the seller once the computer confirmed this sale.
   Future<void> _announceSync(SyncClient client, String saleId) async {
     await client.syncNow();
-    final confirmed = await (client.db.select(client.db.syncOutbox)
-          ..where((o) => o.saleId.equals(saleId) & o.state.equals('synced')))
-        .getSingleOrNull();
-    if (confirmed != null && mounted) context.toast(context.t['saleSavedSynced']);
+    if (await client.store.isSynced(saleId) && mounted) context.toast(context.t['saleSavedSynced']);
   }
 
   Future<void> _newCustomer() async {

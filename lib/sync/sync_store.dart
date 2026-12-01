@@ -143,6 +143,13 @@ class SyncStore {
     return out;
   }
 
+  /// True once the computer confirmed it saved this sale.
+  Future<bool> isSynced(String saleId) async =>
+      await (db.select(db.syncOutbox)
+            ..where((o) => o.saleId.equals(saleId) & o.state.equals('synced')))
+          .getSingleOrNull() !=
+      null;
+
   Future<void> markSynced(Iterable<String> saleIds) async {
     if (saleIds.isEmpty) return;
     await (db.update(db.syncOutbox)..where((o) => o.saleId.isIn(saleIds))).write(

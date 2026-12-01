@@ -130,7 +130,7 @@ class SyncServer {
     try {
       final path = req.uri.path;
       if (req.method == 'GET' && path == '/v1/info') {
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'app': 'mlk-sync-store',
           'protocol': syncProtocol,
           'hubId': identity!.hubId,
@@ -138,15 +138,15 @@ class SyncServer {
         });
       }
       if (req.headers.value(protocolHeader) != '$syncProtocol') {
-        return _json(req, 426, {'error': 'protocol', 'protocol': syncProtocol});
+        return await _json(req, 426, {'error': 'protocol', 'protocol': syncProtocol});
       }
       if (req.method == 'POST' && path == '/v1/pair') return await _pair(req);
 
       final device = await _auth(req);
-      if (device == null) return _json(req, 401, {'error': 'unpaired'});
+      if (device == null) return await _json(req, 401, {'error': 'unpaired'});
 
       if (req.method == 'GET' && path == '/v1/ping') {
-        return _json(req, 200, {'hubId': identity!.hubId, 'time': DateTime.now().toIso8601String()});
+        return await _json(req, 200, {'hubId': identity!.hubId, 'time': DateTime.now().toIso8601String()});
       }
       if (req.method == 'POST' && path == '/v1/sales') return await _sales(req, device);
       if (req.method == 'GET' && path == '/v1/snapshot') {
@@ -155,9 +155,9 @@ class SyncServer {
           req.response.statusCode = 304;
           return await req.response.close();
         }
-        return _json(req, 200, await store.buildSnapshot());
+        return await _json(req, 200, await store.buildSnapshot());
       }
-      return _json(req, 404, {'error': 'not_found'});
+      return await _json(req, 404, {'error': 'not_found'});
     } catch (e, st) {
       debugPrint('sync server: $e\n$st');
       try {

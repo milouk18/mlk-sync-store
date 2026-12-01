@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/database.dart';
 import 'l10n/app_localizations.dart';
+import 'sync/sync_client.dart';
+import 'sync/sync_server.dart';
 import 'ui/locale_controller.dart';
 import 'ui/services_scope.dart';
 import 'ui/shell.dart';
@@ -13,7 +18,20 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = AppDatabase.open();
   final locale = await LocaleController.load(db);
-  runApp(MlkSyncStoreApp(locale: locale, services: Services(db)));
+  SyncServer? hub;
+  SyncClient? client;
+  if (Platform.isWindows) {
+    // The shop computer waits for phones on the local Wi-Fi network
+    // (started in the background: the first start creates its certificate).
+    hub = SyncServer(db);
+    unawaited(hub.startSafely());
+  } else if (Platform.isAndroid) {
+    client = SyncClient(db);
+    await client.start();
+  }
+  runApp(MlkSyncStoreApp(
+      locale: locale,
+      services: Services(db, hub: hub, client: client)));
 }
 
 class MlkSyncStoreApp extends StatefulWidget {

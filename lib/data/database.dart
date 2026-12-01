@@ -181,6 +181,38 @@ class SaleLines extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// Phone side: sales waiting to be confirmed by the shop computer.
+/// A row stays `pending` until the computer answers that it saved the sale.
+@DataClassName('OutboxEntry')
+class SyncOutbox extends Table {
+  TextColumn get saleId => text().references(Sales, #id)();
+
+  /// pending or synced.
+  TextColumn get state => text().withDefault(const Constant('pending'))();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {saleId};
+}
+
+/// Computer side: phones allowed to exchange the shop's data.
+@DataClassName('PairedDevice')
+class PairedDevices extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+
+  /// SHA-256 of the device's secret token (the token itself is never stored).
+  TextColumn get tokenHash => text().unique()();
+  DateTimeColumn get pairedAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get lastSeenAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Small key/value store (barcode sequence, language, …).
 class Settings extends Table {
   TextColumn get key => text()();
@@ -206,6 +238,8 @@ class Settings extends Table {
     Sales,
     SaleLines,
     Settings,
+    SyncOutbox,
+    PairedDevices,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -216,10 +250,18 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          // v2: local Wi-Fi link (existing shop data is kept as is).
+          if (from < 2) {
+            await m.createTable(syncOutbox);
+            await m.createTable(pairedDevices);
+          }
+        },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },

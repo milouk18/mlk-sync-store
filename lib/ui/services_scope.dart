@@ -4,18 +4,30 @@ import '../data/database.dart';
 import '../services/catalog_service.dart';
 import '../services/purchase_service.dart';
 import '../services/sale_service.dart';
+import '../sync/sync_client.dart';
+import '../sync/sync_server.dart';
+import '../sync/sync_store.dart';
 
 /// The app's services, shared by every screen.
 class Services {
-  Services(this.db)
+  Services(this.db, {this.hub, this.client})
       : catalog = CatalogService(db),
         purchases = PurchaseService(db),
-        sales = SaleService(db);
+        sync = SyncStore(db) {
+    sales = SaleService(db, onSaleInTransaction: sync.enqueueIfLinked);
+  }
 
   final AppDatabase db;
   final CatalogService catalog;
   final PurchaseService purchases;
-  final SaleService sales;
+  late final SaleService sales;
+  final SyncStore sync;
+
+  /// Shop computer (Windows): receives phones on the Wi-Fi network.
+  final SyncServer? hub;
+
+  /// Phone (Android): linked to the shop computer.
+  final SyncClient? client;
 }
 
 class ServicesScope extends InheritedWidget {

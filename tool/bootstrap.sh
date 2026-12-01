@@ -16,3 +16,12 @@ if ! grep -q 'applicationIdSuffix' "$G"; then
   fi
 fi
 grep -q 'com.mlk.syncstore' "$G" || { echo "applicationId not set in $G"; exit 1; }
+
+# Phone ⇄ computer link: network (release builds don't get it by default)
+# and camera for scanning the pairing QR code.
+M=android/app/src/main/AndroidManifest.xml
+for perm in INTERNET CAMERA ACCESS_NETWORK_STATE ACCESS_WIFI_STATE; do
+  grep -q "android.permission.$perm\"" "$M" || \
+    sed -i "0,/<application/s//<uses-permission android:name=\"android.permission.$perm\"\/>\n    <application/" "$M"
+done
+grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missing in $M"; exit 1; }

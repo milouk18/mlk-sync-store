@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,7 @@ import '../../domain/payment.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../../services/sale_service.dart';
+import '../../sync/sync_client.dart';
 import '../common.dart';
 import '../services_scope.dart';
 import '../theme.dart';
@@ -214,13 +217,27 @@ class _SalePageState extends State<SalePage> {
     if (!mounted) return;
     setState(() => busy = false);
     if (result != null) {
-      context.toast(result.negativeStockProductIds.isEmpty
-          ? t['saleSaved']
-          : t['negativeStock']);
+      final client = ServicesScope.of(context).client;
+      final linked = client?.status.value.linked ?? false;
+      context.toast(result.negativeStockProductIds.isNotEmpty
+          ? t['negativeStock']
+          : linked
+              ? t['saleSavedPending']
+              : t['saleSaved']);
       _clear();
+      if (client != null && linked) unawaited(_announceSync(client, result.saleId));
     } else {
       _focusScan();
     }
+  }
+
+  /// Tells the seller once the computer confirmed this sale.
+  Future<void> _announceSync(SyncClient client, String saleId) async {
+    await client.syncNow();
+    final confirmed = await (client.db.select(client.db.syncOutbox)
+          ..where((o) => o.saleId.equals(saleId) & o.state.equals('synced')))
+        .getSingleOrNull();
+    if (confirmed != null && mounted) context.toast(context.t['saleSavedSynced']);
   }
 
   Future<void> _newCustomer() async {

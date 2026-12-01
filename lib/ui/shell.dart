@@ -5,7 +5,10 @@ import 'locale_controller.dart';
 import 'products/product_list_page.dart';
 import 'purchases/purchase_page.dart';
 import 'sales/sale_page.dart';
+import 'services_scope.dart';
 import 'suppliers/supplier_page.dart';
+import 'sync/link_hub_page.dart';
+import 'sync/link_phone_page.dart';
 import 'theme.dart';
 
 /// App logo: a storefront wrapped by the two sync arrows.
@@ -76,12 +79,28 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
+    final services = ServicesScope.of(context);
+    final hub = services.hub, client = services.client;
     final items = <(IconData, String)>[
       (Icons.point_of_sale, t.navSale),
       (Icons.inventory_2_outlined, t.navProducts),
       (Icons.receipt_long_outlined, t.navPurchases),
       (Icons.local_shipping_outlined, t.navSuppliers),
+      if (hub != null) (Icons.phonelink_ring, t['navLinkHub']),
+      if (client != null) (Icons.phonelink, t['navLinkPhone']),
     ];
+    // A linked phone sells; purchases are entered on the shop computer so
+    // the stock stays right on both.
+    final purchases = client == null
+        ? const PurchasePage()
+        : ValueListenableBuilder(
+            valueListenable: client.status,
+            builder: (context, s, _) => s.linked
+                ? Center(
+                    child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(t['onlyOnComputer'], textAlign: TextAlign.center)))
+                : const PurchasePage());
     // The sale screen stays alive so an open sale survives tab changes;
     // the other screens are rebuilt (fresh data) each time they are shown.
     final page = Stack(fit: StackFit.expand, children: [
@@ -92,8 +111,9 @@ class _AppShellState extends State<AppShell> {
       if (index != 0)
         switch (index) {
           1 => const ProductListPage(),
-          2 => const PurchasePage(),
-          _ => const SupplierPage(),
+          2 => purchases,
+          3 => const SupplierPage(),
+          _ => hub != null ? const LinkHubPage() : const LinkPhonePage(),
         },
     ]);
     final langButton = TextButton(
@@ -175,7 +195,12 @@ class _AppShellState extends State<AppShell> {
                   maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ]),
-          actions: [langButton],
+          actions: [
+            if (client != null)
+              SyncStatusChip(
+                  client: client, onTap: () => setState(() => index = items.length - 1)),
+            langButton,
+          ],
         ),
         body: page,
         bottomNavigationBar: NavigationBar(

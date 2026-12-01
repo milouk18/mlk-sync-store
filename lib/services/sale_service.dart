@@ -82,9 +82,13 @@ class CashSummary {
 DateTime _dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 class SaleService {
-  SaleService(this.db) : catalog = CatalogService(db);
+  SaleService(this.db, {this.onSaleInTransaction}) : catalog = CatalogService(db);
   final AppDatabase db;
   final CatalogService catalog;
+
+  /// Runs inside the sale's transaction (the phone queues the sale for the
+  /// shop computer here, so a saved sale is never missing from the queue).
+  final Future<void> Function(String saleId)? onSaleInTransaction;
 
   Future<String> addCustomer({required String name, String? phone}) async {
     final id = newId();
@@ -193,6 +197,7 @@ class SaleService {
           negative.add(l.productId);
         }
       }
+      await onSaleInTransaction?.call(saleId);
       return SaleResult(saleId, negative);
     });
   }

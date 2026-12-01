@@ -29,6 +29,15 @@ jobs:
       - name: SQLite for database tests
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
       - run: flutter test
+      # The phone ⇄ computer link must work with no internet, only the
+      # shop's local network: run the link tests in a network namespace
+      # that has nothing but the local (loopback) link.
+      - name: Link tests without internet
+        run: |
+          sudo unshare --net bash -c "ip link set lo up && \
+            sudo -u $(whoami) env PATH='$PATH' HOME='$HOME' PUB_CACHE='${PUB_CACHE:-}' \
+            FLUTTER_ROOT='${FLUTTER_ROOT:-}' MLK_EXPECT_NO_INTERNET=1 \
+            flutter test --no-pub test/sync"
 
   android:
     needs: test
@@ -87,7 +96,7 @@ jobs:
   # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
   publish-test:
     needs: [android, windows]
-    if: always() && needs.android.result == 'success' && github.ref == 'refs/heads/feat/phase1-foundation'
+    if: always() && needs.android.result == 'success' && (github.ref == 'refs/heads/feat/phase1-foundation' || github.ref == 'refs/heads/feat/local-wifi-sync')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -104,9 +113,9 @@ jobs:
           ls -la
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: test
+          tag_name: ${{ github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
           target_commitish: ${{ github.sha }}
-          name: نسخة تجريبية — MLK Sync Store
+          name: ${{ github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
           prerelease: true
           body: |
             نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).

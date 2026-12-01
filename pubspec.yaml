@@ -15,6 +15,12 @@ dependencies:
   drift_flutter: ^0.2.0
   sqlite3_flutter_libs: ^0.5.24
   uuid: ^4.4.0
+  # Local Wi-Fi link phone ⇄ computer
+  crypto: ^3.0.3
+  basic_utils: '>=5.7.0 <7.0.0'
+  pointycastle: any
+  qr_flutter: ^4.1.0
+  mobile_scanner: '>=6.0.0 <9.0.0'
 
 dev_dependencies:
   flutter_test:

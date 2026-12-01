@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'sync_strings.dart';
+
 /// Arabic (default, RTL) and French (LTR) texts of the app.
 class AppLocalizations {
   AppLocalizations(this.locale);
@@ -193,7 +195,11 @@ class AppLocalizations {
   };
 
   String _t(String key) =>
-      _strings[locale.languageCode]?[key] ?? _strings['ar']![key] ?? key;
+      _strings[locale.languageCode]?[key] ??
+      syncStrings[locale.languageCode]?[key] ??
+      _strings['ar']![key] ??
+      syncStrings['ar']![key] ??
+      key;
 
   /// Any text by key: `t['bestPrice']`.
   String operator [](String key) => _t(key);

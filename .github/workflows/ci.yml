@@ -190,13 +190,20 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p pub
+          echo "نسخة للتجربة (commit ${GITHUB_SHA::7})." > body.md
           if [ "${{ needs.android.outputs.release_signed }}" = "true" ]; then
             mv out/mlk-sync-store-apk/*.apk pub/
+            {
+              echo "- هاتف أندرويد 64-بت (Samsung M36): MLK-Sync-Store-test.apk — تحديث فوق النسخة الحالية (نفس الشهادة الأصلية، versionCode أعلى) مع بقاء البيانات."
+              echo "- هاتف 32-بت قديم: MLK-Sync-Store-test-32bit.apk"
+            } >> body.md
           else
             echo "APK not signed with the original certificate: not published"
+            echo "- أندرويد: لم يُنشر APK لأن مفتاح التوقيع الأصلي (السر ANDROID_KEYSTORE_B64) غير متاح لهذا الفرع." >> body.md
           fi
           if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
             mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip pub/MLK-Sync-Store-Windows.zip
+            echo "- حاسوب Windows 10/11: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)" >> body.md
           fi
           ls -la pub
           sha256sum pub/* || true
@@ -207,11 +214,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: MLK Sync Store — ${{ steps.pick.outputs.tag }}
           prerelease: true
-          body: |
-            نسخة للتجربة. تُثبَّت كتحديث (نفس شهادة التوقيع الأصلية، versionCode أعلى) مع بقاء البيانات.
-            - هاتف أندرويد 64-بت (Samsung M36): MLK-Sync-Store-test.apk
-            - هاتف 32-بت قديم: MLK-Sync-Store-test-32bit.apk
-            - حاسوب Windows 10/11: MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)
+          body_path: body.md
           files: pub/*
           fail_on_unmatched_files: false
 

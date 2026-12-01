@@ -10,7 +10,10 @@ import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../../services/sale_service.dart';
 import '../../sync/sync_client.dart';
+import '../../domain/barcode.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
+import '../scan/scan_flow.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 
@@ -75,22 +78,61 @@ class _SalePageState extends State<SalePage> {
 
   void _focusScan() => scanFocus.requestFocus();
 
+  /// Text from the field (USB reader or typing): an exact barcode first
+  /// (as text, leading zeros kept), else a name search.
   Future<void> _onScan(String text) async {
     final q = text.trim();
     if (q.isEmpty) return;
     final catalog = ServicesScope.of(context).catalog;
-    var view = await catalog.findByBarcode(q);
-    if (view == null) {
+    final r = await lookupCode(catalog, q);
+    ProductView? view;
+    if (r is ScanFound) {
+      view = r.view;
+    } else if (r is ScanArchived) {
+      if (mounted) context.toast(context.t['archivedProduct']);
+    } else {
       final found = await catalog.searchProducts(q, limit: 2);
-      if (found.length == 1) view = found.first;
+      if (found.length == 1) {
+        view = found.first;
+      } else if (mounted && _looksLikeBarcode(q)) {
+        view = await offerNewProduct(context, cleanScannedCode(q));
+      } else if (mounted) {
+        context.toast(context.t['notFound']);
+      }
     }
     if (!mounted) return;
-    if (view == null) {
-      context.toast(context.t['notFound']);
-    } else {
-      _add(view);
-    }
+    if (view != null) _add(view);
     scan.clear();
+    _focusScan();
+  }
+
+  static bool _looksLikeBarcode(String s) => RegExp(r'^\d{6,}$').hasMatch(cleanScannedCode(s));
+
+  /// Camera: stays open, adds one unit per new reading.
+  Future<void> _scanWithCamera() async {
+    final t = context.t;
+    final catalog = ServicesScope.of(context).catalog;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BarcodeScanPage(
+        title: t['navSale'],
+        onCode: (code) async {
+          final r = await lookupCode(catalog, code);
+          if (!mounted) return null;
+          switch (r) {
+            case ScanFound(:final view):
+              _add(view);
+              return '${t['added']}: ${view.nameFor(context.lang)}';
+            case ScanArchived(:final view):
+              return '${t['archivedProduct']}: ${view.nameFor(context.lang)}';
+            case ScanUnknown(:final code):
+              final v = await offerNewProduct(context, code);
+              if (v == null || !mounted) return '${t['unknownCode']}: $code';
+              _add(v);
+              return '${t['added']}: ${v.nameFor(context.lang)}';
+          }
+        },
+      ),
+    ));
     _focusScan();
   }
 
@@ -318,6 +360,14 @@ class _SalePageState extends State<SalePage> {
         decoration: InputDecoration(
           hintText: t['scanHint'],
           prefixIcon: const Icon(Icons.qr_code_scanner),
+          suffixIcon: cameraScanAvailable
+              ? IconButton(
+                  key: const Key('cameraScan'),
+                  tooltip: t['scanCamera'],
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  onPressed: _scanWithCamera,
+                )
+              : null,
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: const BorderSide(color: Brand.primary, width: 2),

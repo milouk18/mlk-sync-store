@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
 import '../services/catalog_service.dart';
+import '../services/inventory_service.dart';
 import '../services/purchase_service.dart';
 import '../services/sale_service.dart';
 import '../sync/sync_client.dart';
@@ -15,12 +16,17 @@ class Services {
         purchases = PurchaseService(db),
         sync = SyncStore(db) {
     sales = SaleService(db, onSaleInTransaction: sync.enqueueIfLinked);
+    inventory = InventoryService(db, onOp: sync.enqueueOpIfLinked);
   }
 
   final AppDatabase db;
   final CatalogService catalog;
   final PurchaseService purchases;
   late final SaleService sales;
+
+  /// Stock in/out, archive, product names and barcodes, physical counts:
+  /// on a linked phone each change is queued for the computer.
+  late final InventoryService inventory;
   final SyncStore sync;
 
   /// Shop computer (Windows): receives phones on the Wi-Fi network.
@@ -29,10 +35,14 @@ class Services {
   /// Phone (Android): linked to the shop computer.
   final SyncClient? client;
 
-  /// A linked phone only sells: products, prices, suppliers and purchases
-  /// are managed on the shop computer (its copy would be overwritten, and a
-  /// product created only on the phone would be refused by the computer).
+  /// On a linked phone, prices, suppliers and purchases are managed on the
+  /// shop computer. New products, names, barcodes, archiving, units in/out
+  /// and counts are allowed: they reach the computer by themselves.
   bool get catalogLocked => client?.status.value.linked ?? false;
+
+  /// After a change on the phone: send it now (it stays queued if the
+  /// computer can't be reached).
+  void changed() => client?.kick();
 }
 
 class ServicesScope extends InheritedWidget {

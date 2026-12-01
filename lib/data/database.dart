@@ -31,6 +31,10 @@ class Products extends Table with SyncColumns {
   DateTimeColumn get lastSaleAt => dateTime().nullable()();
   IntColumn get lastSalePriceCentimes => integer().nullable()();
 
+  /// Archived: hidden from selling and lists; invoices and stock history
+  /// stay. Not the same as taking units out of stock.
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -109,7 +113,8 @@ class StockMovements extends Table with SyncColumns {
   /// Positive = in, negative = out.
   IntColumn get qty => integer()();
 
-  /// purchase, sale or adjust.
+  /// purchase, sale, adjust, manual_in, manual_out, count (physical
+  /// count adjustment, refId = count id) or hub_base (phone copy).
   TextColumn get kind => text()();
   TextColumn get refId => text().nullable()();
   DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
@@ -198,6 +203,88 @@ class SyncOutbox extends Table {
   Set<Column> get primaryKey => {saleId};
 }
 
+/// Phone side: every catalog or stock change made on the phone (new
+/// product, new name or barcode, archive, units in or out, physical
+/// count), kept until the computer confirms it. [id] never changes, so a
+/// resend after a lost confirmation is recognised by the computer.
+@DataClassName('SyncOp')
+class SyncOps extends Table {
+  TextColumn get id => text()();
+
+  /// Order of the changes on this phone.
+  IntColumn get seq => integer()();
+
+  /// product_create, product_update, product_archive, stock_move,
+  /// count_commit.
+  TextColumn get kind => text()();
+  TextColumn get productId => text().nullable()();
+
+  /// JSON of the change.
+  TextColumn get payload => text()();
+
+  /// When the change was made (used by «مزامنة فترة»).
+  DateTimeColumn get at => dateTime()();
+
+  /// pending, synced, conflict or dropped.
+  TextColumn get state => text().withDefault(const Constant('pending'))();
+
+  /// Send even if the computer changed the same field (owner chose the
+  /// phone's version after a conflict).
+  BoolColumn get force => boolean().withDefault(const Constant(false))();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+
+  /// Refusal code, or JSON of the conflict.
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Computer side: phone changes already applied (by their fixed id), so
+/// the same change sent twice changes nothing the second time.
+class AppliedOps extends Table {
+  TextColumn get opId => text()();
+  TextColumn get deviceId => text()();
+  TextColumn get kind => text()();
+  DateTimeColumn get appliedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {opId};
+}
+
+/// A physical stock count (الجرد الفعلي).
+class InventoryCounts extends Table with SyncColumns {
+  TextColumn get id => text().clientDefault(newId)();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get committedAt => dateTime().nullable()();
+
+  /// open, committed or cancelled.
+  TextColumn get status => text().withDefault(const Constant('open'))();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One product counted in an [InventoryCounts] row.
+class InventoryCountLines extends Table with SyncColumns {
+  TextColumn get countId => text().references(InventoryCounts, #id)();
+  TextColumn get productId => text().references(Products, #id)();
+
+  /// Stock the system showed at the moment the product was counted.
+  IntColumn get theoreticalQty => integer()();
+  IntColumn get countedQty => integer()();
+  DateTimeColumn get countedAt => dateTime()();
+
+  /// Adjustment written when the count was approved (counted − theoretical).
+  IntColumn get adjustmentQty => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {countId, productId};
+}
+
 /// Computer side: phones allowed to exchange the shop's data.
 @DataClassName('PairedDevice')
 class PairedDevices extends Table {
@@ -240,6 +327,10 @@ class Settings extends Table {
     Settings,
     SyncOutbox,
     PairedDevices,
+    SyncOps,
+    AppliedOps,
+    InventoryCounts,
+    InventoryCountLines,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -250,7 +341,7 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -260,6 +351,14 @@ class AppDatabase extends _$AppDatabase {
           if (from < 2) {
             await m.createTable(syncOutbox);
             await m.createTable(pairedDevices);
+          }
+          // v3: archive, phone changes queue, physical counts.
+          if (from < 3) {
+            await m.addColumn(products, products.archived);
+            await m.createTable(syncOps);
+            await m.createTable(appliedOps);
+            await m.createTable(inventoryCounts);
+            await m.createTable(inventoryCountLines);
           }
         },
         beforeOpen: (details) async {

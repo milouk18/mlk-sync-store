@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
@@ -20,10 +23,79 @@ class ProductDetailPage extends StatefulWidget {
 class _ProductDetailPageState extends State<ProductDetailPage> {
   ProductView? view;
   List<Supplier> suppliers = [];
+  StreamSubscription<void>? _watch;
 
   @override
   void initState() {
     super.initState();
+    final db = ServicesScope.of(context).db;
+    // Follows changes arriving from the phone (or made elsewhere).
+    _watch = db
+        .tableUpdates(TableUpdateQuery.onAllTables(
+            [db.products, db.productBarcodes, db.stockMovements, db.productPrices]))
+        .listen((_) => _load());
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
+
+  /// Units in or out by hand: the product stays listed whatever its stock.
+  Future<void> _move(bool isIn) async {
+    final t = context.t;
+    final qty = TextEditingController();
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(isIn ? t['stockIn'] : t['stockOut']),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            key: const Key('moveQty'),
+            controller: qty,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: t['qty']),
+          ),
+          TextField(controller: note, decoration: InputDecoration(labelText: t['note'])),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
+          FilledButton(
+              key: const Key('moveOk'),
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(t['save'])),
+        ],
+      ),
+    );
+    final n = int.tryParse(qty.text.trim());
+    if (ok != true || n == null || n <= 0 || !mounted) return;
+    final s = ServicesScope.of(context);
+    await s.inventory.moveStock(widget.productId, isIn ? n : -n, note: note.text.trim());
+    s.changed();
+    if (mounted) {
+      context.toast(s.catalogLocked
+          ? t['savedPendingSync']
+          : (isIn ? t['stockInDone'] : t['stockOutDone']));
+    }
+    _load();
+  }
+
+  Future<void> _archive(bool archived) async {
+    final t = context.t;
+    if (archived &&
+        !await confirmDialog(context,
+            title: t['archiveTitle'], body: t['archiveBody'], ok: t['archive'])) {
+      return;
+    }
+    if (!mounted) return;
+    final s = ServicesScope.of(context);
+    await s.inventory.setArchived(widget.productId, archived);
+    s.changed();
+    if (mounted && s.catalogLocked) context.toast(t['savedPendingSync']);
     _load();
   }
 
@@ -127,7 +199,6 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               icon: const Icon(Icons.qr_code_2),
               label: Text(t['generateBarcode']),
             ),
-          if (!locked)
           IconButton(
             tooltip: t['edit'],
             icon: const Icon(Icons.edit_outlined),
@@ -144,8 +215,33 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           Text('${t['barcode']}: ${v.barcodes.isEmpty ? '—' : v.barcodes.join('، ')}',
               style: const TextStyle(color: Brand.muted)),
           Text('${t['stock']}: ${v.stock}',
+              key: const Key('stockValue'),
               style: const TextStyle(
                   fontWeight: FontWeight.w700, color: Brand.primary)),
+          if (v.product.archived)
+            Text(t['archived'], style: const TextStyle(color: Brand.danger)),
+        ]),
+        const SizedBox(height: 12),
+        // «إخراج كمية» lowers the stock; «أرشفة» hides the product.
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.tonalIcon(
+            key: const Key('stockIn'),
+            onPressed: () => _move(true),
+            icon: const Icon(Icons.add_box_outlined),
+            label: Text(t['stockIn']),
+          ),
+          FilledButton.tonalIcon(
+            key: const Key('stockOut'),
+            onPressed: () => _move(false),
+            icon: const Icon(Icons.indeterminate_check_box_outlined),
+            label: Text(t['stockOut']),
+          ),
+          OutlinedButton.icon(
+            key: const Key('archive'),
+            onPressed: () => _archive(!v.product.archived),
+            icon: Icon(v.product.archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+            label: Text(v.product.archived ? t['unarchive'] : t['archive']),
+          ),
         ]),
         const SizedBox(height: 16),
         Wrap(spacing: 12, runSpacing: 12, children: [

@@ -4,12 +4,20 @@ import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
 import '../common.dart';
+import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
 
-/// Create a product, or edit [view] when given.
+/// Create a product, or edit [view] when given. Pops with the product id.
+///
+/// On a phone linked to the shop computer, an existing product's prices and
+/// settings are managed on the computer: only its names and barcode are
+/// editable here (they reach the computer by themselves).
 class ProductEditPage extends StatefulWidget {
-  const ProductEditPage({super.key, this.view});
+  const ProductEditPage({super.key, this.view, this.initialBarcode});
   final ProductView? view;
+
+  /// Code read by the scanner for a new product (kept as text).
+  final String? initialBarcode;
 
   @override
   State<ProductEditPage> createState() => _ProductEditPageState();
@@ -23,7 +31,7 @@ class _ProductEditPageState extends State<ProductEditPage> {
   late final barcode = TextEditingController(
       text: widget.view?.barcodes.isNotEmpty == true
           ? widget.view!.barcodes.first
-          : '');
+          : widget.initialBarcode ?? '');
   late final unit = TextEditingController(text: p?.unit ?? 'piece');
   late final minStock = TextEditingController(text: '${p?.minStock ?? 0}');
   late final margin = TextEditingController(
@@ -38,36 +46,61 @@ class _ProductEditPageState extends State<ProductEditPage> {
   };
   bool saving = false;
 
+  /// Linked phone editing an existing product: names and barcode only.
+  bool get _namesOnly =>
+      p != null && ServicesScope.of(context).catalogLocked;
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     setState(() => saving = true);
     final t = context.t;
-    try {
-      await ServicesScope.of(context).catalog.saveProduct(ProductInput(
-            id: p?.id,
-            nameAr: nameAr.text.trim(),
-            nameFr: nameFr.text.trim().isEmpty ? null : nameFr.text.trim(),
-            unit: unit.text.trim().isEmpty ? 'piece' : unit.text.trim(),
-            minStock: int.tryParse(minStock.text.trim()) ?? 0,
-            marginPercent:
-                double.tryParse(margin.text.trim().replaceAll(',', '.')) ?? 20,
-            tracksExpiry: tracksExpiry,
-            barcodes: [
-              ...?widget.view?.barcodes.skip(1),
-              if (barcode.text.trim().isNotEmpty) barcode.text.trim(),
-            ],
-            tierPrices: {
+    final services = ServicesScope.of(context);
+    final keep = _namesOnly;
+    final input = ProductInput(
+      id: p?.id,
+      nameAr: nameAr.text.trim(),
+      nameFr: nameFr.text.trim().isEmpty ? null : nameFr.text.trim(),
+      unit: keep ? p!.unit : (unit.text.trim().isEmpty ? 'piece' : unit.text.trim()),
+      minStock: keep ? p!.minStock : int.tryParse(minStock.text.trim()) ?? 0,
+      marginPercent: keep
+          ? p!.marginPercent
+          : double.tryParse(margin.text.trim().replaceAll(',', '.')) ?? 20,
+      tracksExpiry: keep ? p!.tracksExpiry : tracksExpiry,
+      barcodes: [
+        ...?widget.view?.barcodes.skip(1),
+        if (barcode.text.trim().isNotEmpty) barcode.text.trim(),
+      ],
+      tierPrices: keep
+          ? widget.view!.tierPrices
+          : {
               for (final e in prices.entries)
                 if (parseDzd(e.value.text) != null) e.key: parseDzd(e.value.text)!,
             },
-          ));
-      if (mounted) Navigator.pop(context, true);
+    );
+    try {
+      final String id;
+      if (p == null) {
+        id = await services.inventory.createProduct(input);
+      } else {
+        await services.inventory.updateProduct(input);
+        id = p!.id;
+      }
+      services.changed();
+      if (mounted) {
+        if (services.catalogLocked) context.toast(t['savedPendingSync']);
+        Navigator.pop(context, id);
+      }
     } on DuplicateBarcodeException {
       if (mounted) {
         setState(() => saving = false);
         context.toast(t['duplicateBarcode']);
       }
     }
+  }
+
+  Future<void> _scanBarcode() async {
+    final code = await scanOneCode(context);
+    if (code != null && mounted) setState(() => barcode.text = code);
   }
 
   @override
@@ -87,6 +120,7 @@ class _ProductEditPageState extends State<ProductEditPage> {
           ),
         );
     const money = TextInputType.numberWithOptions(decimal: true);
+    final names = _namesOnly;
 
     return Scaffold(
       appBar: AppBar(
@@ -105,23 +139,40 @@ class _ProductEditPageState extends State<ProductEditPage> {
           Wrap(spacing: 12, runSpacing: 12, children: [
             field(nameAr, t['name'], required: true, width: 400),
             field(nameFr, t['nameFr'], width: 400),
-            field(barcode, t['barcode']),
-            field(unit, t['unit'], width: 160),
-            field(minStock, t['minStock'], type: TextInputType.number, width: 160),
-            field(margin, t['margin'], type: money, width: 160),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              field(barcode, t['barcode']),
+              if (cameraScanAvailable)
+                IconButton(
+                  tooltip: t['scanCamera'],
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: _scanBarcode,
+                ),
+            ]),
+            if (!names)
+              field(unit, t['unit'], width: 160),
+            if (!names)
+              field(minStock, t['minStock'], type: TextInputType.number, width: 160),
+            if (!names) field(margin, t['margin'], type: money, width: 160),
           ]),
-          const SizedBox(height: 20),
-          Wrap(spacing: 12, runSpacing: 12, children: [
-            for (final tier in PriceTier.values)
-              field(prices[tier]!, tierLabel(t, tier), type: money, width: 200),
-          ]),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(t['tracksExpiry']),
-            value: tracksExpiry,
-            onChanged: (v) => setState(() => tracksExpiry = v),
-          ),
+          if (names)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(t['catalogOnComputer'], style: const TextStyle(color: Colors.black54)),
+            ),
+          if (!names) ...[
+            const SizedBox(height: 20),
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              for (final tier in PriceTier.values)
+                field(prices[tier]!, tierLabel(t, tier), type: money, width: 200),
+            ]),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(t['tracksExpiry']),
+              value: tracksExpiry,
+              onChanged: (v) => setState(() => tracksExpiry = v),
+            ),
+          ],
         ]),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'inventory/inventory_page.dart';
 import 'locale_controller.dart';
 import 'products/product_list_page.dart';
 import 'purchases/purchase_page.dart';
@@ -77,7 +78,7 @@ class AppShell extends StatefulWidget {
 /// Stable key of each place in the app. The highlighted tab and the page
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
-enum Dest { sale, products, purchases, suppliers, invoices, link }
+enum Dest { sale, products, inventory, purchases, suppliers, invoices, link }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
@@ -118,6 +119,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final all = <(Dest, IconData, String)>[
       (Dest.sale, Icons.point_of_sale, t.navSale),
       (Dest.products, Icons.inventory_2_outlined, t.navProducts),
+      (Dest.inventory, Icons.fact_check_outlined, t['navInventory']),
       (Dest.purchases, Icons.receipt_long_outlined, t.navPurchases),
       (Dest.suppliers, Icons.local_shipping_outlined, t.navSuppliers),
       (Dest.invoices, Icons.history, t['navInvoices']),
@@ -149,6 +151,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (!onSale)
           switch (shown) {
             Dest.products => const ProductListPage(),
+            Dest.inventory => const InventoryPage(),
             Dest.purchases => purchases,
             Dest.suppliers => const SupplierPage(),
             Dest.invoices => const InvoicesPage(),

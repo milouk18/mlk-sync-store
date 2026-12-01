@@ -3,11 +3,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../domain/periods.dart';
 import '../../l10n/app_localizations.dart';
 import '../../sync/protocol.dart';
 import '../../sync/sync_client.dart';
 import '../common.dart';
+import '../inventory/period_picker.dart';
 import '../services_scope.dart';
+import 'conflicts_page.dart';
 
 /// Message telling the owner what happened and what to do next.
 String problemText(AppLocalizations t, SyncProblem p, {String? reason}) {
@@ -270,11 +273,24 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
       if (s.problem != null)
         _problem(problemText(t, s.problem!, reason: s.rejectedReason)),
       const SizedBox(height: 8),
+      if (s.conflicts > 0)
+        Card(
+          color: const Color(0xFFFDF1F0),
+          child: ListTile(
+            leading: const Icon(Icons.warning_amber),
+            title: Text('${t['conflictsTitle']} (${s.conflicts})'),
+            subtitle: Text(t['conflictsBanner']),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const ConflictsPage())),
+          ),
+        ),
       FilledButton.icon(
         onPressed: () => client.syncNow(),
         icon: const Icon(Icons.sync),
         label: Text(t['syncNow']),
       ),
+      const SizedBox(height: 12),
+      _PeriodSyncCard(client: client),
       const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: () => _unlink(s),
@@ -282,6 +298,96 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
         label: Text(t['unlink']),
       ),
     ]);
+  }
+}
+
+/// «مزامنة فترة»: dates in Algiers time, count of waiting operations in
+/// the period, then what was confirmed and what is still waiting.
+class _PeriodSyncCard extends StatefulWidget {
+  const _PeriodSyncCard({required this.client});
+  final SyncClient client;
+
+  @override
+  State<_PeriodSyncCard> createState() => _PeriodSyncCardState();
+}
+
+class _PeriodSyncCardState extends State<_PeriodSyncCard> {
+  Period period = PeriodPicker.initial(PeriodKind.custom);
+  int? waiting;
+  PeriodSyncResult? result;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _count();
+  }
+
+  Future<void> _count() async {
+    final p = period;
+    final n = await widget.client.store.pendingInPeriod(p);
+    if (mounted && p == period) setState(() => waiting = n);
+  }
+
+  Future<void> _run() async {
+    setState(() {
+      busy = true;
+      result = null;
+    });
+    try {
+      final r = await widget.client.syncPeriod(period);
+      if (mounted) setState(() => result = r);
+    } finally {
+      if (mounted) setState(() => busy = false);
+      await _count();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t;
+    final r = result;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(t['periodSync'], style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(t['periodSyncHint'], style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          PeriodPicker(
+              value: period,
+              onChanged: (p) {
+                setState(() {
+                  period = p;
+                  result = null;
+                });
+                _count();
+              }),
+          Text('${t['pendingInPeriod']}: ${waiting ?? '…'}',
+              key: const Key('pendingInPeriod'),
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            key: const Key('syncPeriod'),
+            onPressed: busy ? null : _run,
+            icon: busy
+                ? const SizedBox(
+                    width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.date_range),
+            label: Text(t['syncThisPeriod']),
+          ),
+          if (r != null) ...[
+            const SizedBox(height: 8),
+            Text('${t['periodSyncDone']}: ${r.confirmed} / ${r.selected}'),
+            Text('${t['periodSyncLeft']}: ${r.leftInPeriod} ${t['inPeriod']} • '
+                '${r.leftTotal} ${t['total2']}'),
+            if (r.problem != null) Text(problemText(t, r.problem!),
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+        ]),
+      ),
+    );
   }
 }
 

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../data/database.dart';
+import '../domain/periods.dart';
+import '../services/inventory_service.dart';
 import 'protocol.dart';
 import 'sync_store.dart';
 
@@ -34,9 +36,14 @@ class SyncStatus {
     this.lastSyncAt,
     this.shopName = '',
     this.rejectedReason,
+    this.conflicts = 0,
   });
 
   final LinkState state;
+
+  /// Phone changes the computer could not apply because the same field was
+  /// changed there too: the owner must choose.
+  final int conflicts;
 
   /// Sales saved on this phone and not yet confirmed by the computer.
   final int pending;
@@ -49,6 +56,29 @@ class SyncStatus {
 
   /// Everything confirmed by the computer.
   bool get allSynced => state == LinkState.connected && pending == 0;
+}
+
+/// Result of «مزامنة فترة».
+class PeriodSyncResult {
+  const PeriodSyncResult({
+    required this.selected,
+    required this.confirmed,
+    required this.leftInPeriod,
+    required this.leftTotal,
+    this.problem,
+  });
+
+  /// Sales and changes of the period (with what they needed) sent.
+  final int selected;
+
+  /// Of those, confirmed by the computer.
+  final int confirmed;
+
+  /// Still waiting inside the period / in total after the run.
+  final int leftInPeriod, leftTotal;
+
+  /// Why the computer could not be reached, if so.
+  final SyncProblem? problem;
 }
 
 /// What the phone saw when it probed an address typed by hand.
@@ -275,6 +305,7 @@ class SyncClient {
       lastSyncAt: cur.lastSyncAt,
       shopName: link?.shopName ?? '',
       rejectedReason: await store.pendingError(),
+      conflicts: (await store.conflicts()).length,
     );
   }
 
@@ -348,24 +379,23 @@ class SyncClient {
         HubApi.ok(await _api!.call('GET', '/v1/ping'));
       }
       final a = _api!;
-      // Phone → computer: queued sales, confirmed one by one.
-      while (true) {
-        final batch = await store.pendingSalePayloads();
-        if (batch.isEmpty) break;
-        final res = HubApi.ok(await a.call('POST', '/v1/sales', body: {'sales': batch}));
-        final acked = <String>[];
-        var rejected = 0;
-        for (final r in (res['results'] as List? ?? const [])) {
-          final m = (r as Map).cast<String, dynamic>();
-          if (m['status'] == 'saved' || m['status'] == 'duplicate') {
-            acked.add('${m['saleId']}');
-          } else {
-            rejected++;
-            await store.markRejected('${m['saleId']}', '${m['error'] ?? 'rejected'}');
-          }
+      final only = _only;
+      if (only == null) {
+        // Phone → computer: changes first (a new product before its sales).
+        while (true) {
+          final ops = await store.pendingOps(limit: 50);
+          if (ops.isEmpty || !await _sendOps(a, ops)) break;
         }
-        await store.markSynced(acked);
-        if (rejected > 0 || acked.isEmpty) break;
+        while (true) {
+          final batch = await store.pendingSalePayloads();
+          if (batch.isEmpty || !await _sendSales(a, batch)) break;
+        }
+      } else {
+        // «مزامنة فترة»: only what was chosen, the rest keeps waiting.
+        if (only.ops.isNotEmpty) await _sendOps(a, only.ops);
+        if (only.saleIds.isNotEmpty) {
+          await _sendSales(a, await store.salePayloads(only.saleIds));
+        }
       }
       // Computer → phone: products, prices, stock (only when changed).
       final since = await db.readSetting(LinkKeys.rev);
@@ -384,6 +414,7 @@ class SyncClient {
         shopName: link.shopName,
         problem: reason == null ? null : SyncProblem.saleRejected,
         rejectedReason: reason,
+        conflicts: (await store.conflicts()).length,
       );
     } catch (err) {
       // Anything else (a stray I/O error, a bad answer) must not stop the
@@ -397,8 +428,92 @@ class SyncClient {
         lastSyncAt: status.value.lastSyncAt,
         shopName: link.shopName,
         rejectedReason: await store.pendingError(),
+        conflicts: (await store.conflicts()).length,
       );
     }
+  }
+
+  /// Sends phone changes; true when all were answered «saved/duplicate».
+  Future<bool> _sendOps(HubApi a, List<SyncOp> ops) async {
+    final res = HubApi.ok(
+        await a.call('POST', '/v1/ops', body: {'ops': [for (final o in ops) store.opToWire(o)]}));
+    var allOk = true;
+    final results = res['results'] as List? ?? const [];
+    for (final r in results) {
+      final m = (r as Map).cast<String, dynamic>();
+      await store.recordOpResult(m);
+      if (m['status'] != 'saved' && m['status'] != 'duplicate') allOk = false;
+    }
+    return allOk && results.isNotEmpty;
+  }
+
+  /// Sends sales; true when all were confirmed.
+  Future<bool> _sendSales(HubApi a, List<Map<String, dynamic>> batch) async {
+    final res = HubApi.ok(await a.call('POST', '/v1/sales', body: {'sales': batch}));
+    final acked = <String>[];
+    var rejected = 0;
+    for (final r in (res['results'] as List? ?? const [])) {
+      final m = (r as Map).cast<String, dynamic>();
+      if (m['status'] == 'saved' || m['status'] == 'duplicate') {
+        acked.add('${m['saleId']}');
+      } else {
+        rejected++;
+        await store.markRejected('${m['saleId']}', '${m['error'] ?? 'rejected'}');
+      }
+    }
+    await store.markSynced(acked);
+    return rejected == 0 && acked.isNotEmpty;
+  }
+
+  ({List<SyncOp> ops, List<String> saleIds})? _only;
+
+  /// «مزامنة فترة»: sends now the sales and changes made in [period]
+  /// (Algiers time) with what they need first; the others stay in the
+  /// normal queue. Running it again changes nothing on the computer.
+  Future<PeriodSyncResult> syncPeriod(Period period) async {
+    while (_running != null) {
+      await _running;
+    }
+    final pick = await store.selectionForPeriod(period);
+    final selected = pick.ops.length + pick.saleIds.length;
+    _only = pick;
+    try {
+      await syncNow();
+    } finally {
+      _only = null;
+    }
+    var confirmed = 0;
+    for (final o in pick.ops) {
+      final row = await (db.select(db.syncOps)..where((x) => x.id.equals(o.id))).getSingle();
+      if (row.state == 'synced') confirmed++;
+    }
+    for (final id in pick.saleIds) {
+      if (await store.isSynced(id)) confirmed++;
+    }
+    final s = status.value;
+    return PeriodSyncResult(
+      selected: selected,
+      confirmed: confirmed,
+      leftInPeriod: await store.pendingInPeriod(period),
+      leftTotal: await store.pendingCount(),
+      problem: s.state == LinkState.connected ? null : s.problem,
+    );
+  }
+
+  /// Period stock report from the computer (it has the full history).
+  Future<List<StockReportRow>> remoteStockReport(Period period) async {
+    final link = await LinkSettings.load(db);
+    if (link == null) throw SyncFailure(SyncProblem.hubUnreachable);
+    final api = _api ??= HubApi(
+        hosts: link.hosts, port: link.port, fingerprint: link.fingerprint, token: link.token);
+    String day(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final body = HubApi.ok(await api.call('GET', '/v1/stock-report',
+        query: {'from': day(period.firstDay), 'to': day(period.lastDay)}));
+    return [
+      for (final r in body['rows'] as List? ?? const [])
+        StockReportRow.fromJson((r as Map).cast<String, dynamic>()),
+    ];
   }
 
   /// The computer may have a new address (router gave it another one):

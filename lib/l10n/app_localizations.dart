@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'inventory_strings.dart';
 import 'sync_strings.dart';
 
 /// Arabic (default, RTL) and French (LTR) texts of the app.
@@ -197,8 +198,10 @@ class AppLocalizations {
   String _t(String key) =>
       _strings[locale.languageCode]?[key] ??
       syncStrings[locale.languageCode]?[key] ??
+      inventoryStrings[locale.languageCode]?[key] ??
       _strings['ar']![key] ??
       syncStrings['ar']![key] ??
+      inventoryStrings['ar']![key] ??
       key;
 
   /// Any text by key: `t['bestPrice']`.

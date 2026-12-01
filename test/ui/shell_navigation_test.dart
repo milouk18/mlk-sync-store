@@ -47,11 +47,11 @@ void main() {
     await settle(tester);
     expect(find.byType(LinkPhonePage), findsOneWidget);
 
-    // Narrow: bottom bar with 5 tabs, no link tab.
+    // Narrow: bottom bar with 6 tabs (الجرد included), no link tab.
     await resize(const Size(412, 900));
     expect(find.byType(NavigationRail), findsNothing);
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-    expect(bar.destinations, hasLength(5));
+    expect(bar.destinations, hasLength(6));
     expect(bar.selectedIndex, 0, reason: '«البيع» highlighted');
     expect(find.byType(LinkPhonePage), findsNothing, reason: 'link page not left on screen');
     expect(find.byKey(const Key('scan')), findsOneWidget);
@@ -61,7 +61,7 @@ void main() {
     // Moving around keeps the cart too.
     await tester.tap(find.text('الفواتير').last);
     await settle(tester);
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 4);
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 5);
     await tester.tap(find.text('البيع').last);
     await settle(tester);
     expect(find.text('زيت'), findsOneWidget);

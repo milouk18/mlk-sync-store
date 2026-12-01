@@ -195,29 +195,64 @@ class CatalogService {
   }
 
   /// Products whose name contains [query] or whose barcode starts with it.
-  Future<List<ProductView>> searchProducts(String query, {int limit = 100}) async {
+  /// Archived products are left out unless [includeArchived].
+  Future<List<ProductView>> searchProducts(String query,
+      {int limit = 100, bool includeArchived = false}) async {
     final q = query.trim();
     final ids = <String>{};
     final byName = db.select(db.products)
-      ..where((p) => p.nameAr.like('%$q%') | p.nameFr.like('%$q%'))
+      ..where((p) =>
+          (p.nameAr.like('%$q%') | p.nameFr.like('%$q%')) &
+          (includeArchived ? const Constant(true) : p.archived.equals(false)))
       ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
       ..limit(limit);
     ids.addAll((await byName.get()).map((p) => p.id));
     if (q.isNotEmpty) {
-      final codes = await (db.select(db.productBarcodes)
-            ..where((b) => b.code.like('$q%'))
+      final codes = await (db.select(db.productBarcodes).join([
+        innerJoin(db.products, db.products.id.equalsExp(db.productBarcodes.productId)),
+      ])
+            ..where(db.productBarcodes.code.like('$q%') &
+                (includeArchived
+                    ? const Constant(true)
+                    : db.products.archived.equals(false)))
             ..limit(limit))
           .get();
-      ids.addAll(codes.map((b) => b.productId));
+      ids.addAll(codes.map((r) => r.readTable(db.productBarcodes).productId));
     }
     return [for (final id in ids.take(limit)) await productView(id)];
   }
 
+  /// The product with exactly this barcode (text compare: leading zeros
+  /// count). Also tries the UPC-A / EAN-13 spelling of the same label.
+  /// Archived products are found too: check `product.archived`.
   Future<ProductView?> findByBarcode(String code) async {
-    final row = await (db.select(db.productBarcodes)
-          ..where((b) => b.code.equals(code.trim())))
-        .getSingleOrNull();
-    return row == null ? null : productView(row.productId);
+    final c = cleanScannedCode(code);
+    if (c.isEmpty) return null;
+    for (final candidate in [c, ...barcodeVariants(c)]) {
+      final row = await (db.select(db.productBarcodes)
+            ..where((b) => b.code.equals(candidate)))
+          .getSingleOrNull();
+      if (row != null) return productView(row.productId);
+    }
+    return null;
+  }
+
+  /// Barcodes of a product, sorted (stable order for comparing).
+  Future<List<String>> barcodesOf(String productId) async {
+    final codes = await (db.select(db.productBarcodes)
+          ..where((b) => b.productId.equals(productId)))
+        .map((b) => b.code)
+        .get();
+    return codes..sort();
+  }
+
+  /// Hides the product from selling (or shows it again). Its invoices and
+  /// stock history are kept.
+  Future<void> setArchived(String productId, bool archived) async {
+    final n = await (db.update(db.products)..where((p) => p.id.equals(productId)))
+        .write(ProductsCompanion(
+            archived: Value(archived), updatedAt: Value(DateTime.now())));
+    if (n == 0) throw ProductNotFoundException(productId);
   }
 
   /// Stock on hand = sum of all stock movements (can be negative).

@@ -38,12 +38,13 @@ Future<Services> phone(WidgetTester tester, {required bool linked}) async {
 }
 
 void main() {
-  testWidgets('linked phone: products are read-only, invoice waits for the computer',
+  testWidgets('linked phone: products can be added (prices stay on the computer), '
+      'invoice waits for the computer',
       timeout: const Timeout(Duration(seconds: 60)), (tester) async {
     final s = await phone(tester, linked: true);
     await pumpPage(tester, s, const ProductListPage(), size: const Size(412, 900));
-    expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.text('المنتجات والأسعار تُعدَّل من حاسوب المحل لأن الهاتف مرتبط به.'),
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.textContaining('الأسعار والموردون والمشتريات تُعدَّل من حاسوب المحل'),
         findsOneWidget);
 
     await pumpPage(tester, s, const InvoicesPage(), size: const Size(412, 900));

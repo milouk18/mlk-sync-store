@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/database.dart';
+import '../domain/periods.dart';
 import 'hub_identity.dart';
 import 'protocol.dart';
 import 'sync_store.dart';
@@ -37,6 +38,12 @@ class SyncServer {
   HttpServer? _http;
   RawDatagramSocket? _udp;
   PairingCode? _code;
+  StreamSubscription<Set<TableUpdate>>? _watch;
+
+  /// Bumped on every write to what phones copy: the copy's revision, so a
+  /// change made in the same second as the previous one is never missed.
+  int _generation = 0;
+  final String _boot = randomToken().substring(0, 8);
 
   /// Bumped when a phone pairs, is unlinked, or is seen: the screen listens.
   final changes = ValueNotifier<int>(0);
@@ -79,11 +86,24 @@ class SyncServer {
       _http = await HttpServer.bindSecure(InternetAddress.anyIPv4, 0, ctx);
     }
     if (port == null) await db.writeSetting('hub.port', '${_http!.port}');
+    _watch ??= db
+        .tableUpdates(TableUpdateQuery.onAllTables([
+          db.products,
+          db.productBarcodes,
+          db.productPrices,
+          db.suppliers,
+          db.supplierPrices,
+          db.customers,
+          db.stockMovements,
+        ]))
+        .listen((_) => _generation++);
     _http!.listen((r) => unawaited(_handle(r)));
     if (discovery) unawaited(_startDiscovery());
   }
 
   Future<void> stop() async {
+    await _watch?.cancel();
+    _watch = null;
     _udp?.close();
     _udp = null;
     await _http?.close(force: true);
@@ -149,13 +169,23 @@ class SyncServer {
         return await _json(req, 200, {'hubId': identity!.hubId, 'time': DateTime.now().toIso8601String()});
       }
       if (req.method == 'POST' && path == '/v1/sales') return await _sales(req, device);
+      if (req.method == 'POST' && path == '/v1/ops') return await _ops(req, device);
+      if (req.method == 'GET' && path == '/v1/stock-report') {
+        final q = req.uri.queryParameters;
+        final from = DateTime.tryParse(q['from'] ?? ''), to = DateTime.tryParse(q['to'] ?? '');
+        if (from == null || to == null) return await _json(req, 400, {'error': 'bad_request'});
+        return await _json(req, 200, {'rows': await store.stockReport(Period.days(from, to))});
+      }
       if (req.method == 'GET' && path == '/v1/snapshot') {
-        final rev = await store.revision();
+        // Captured before reading: a write during the read bumps it again.
+        final rev = '$_boot.$_generation|${await store.revision()}';
         if (req.uri.queryParameters['since'] == rev) {
           req.response.statusCode = 304;
           return await req.response.close();
         }
-        return await _json(req, 200, await store.buildSnapshot());
+        final snap = await store.buildSnapshot();
+        snap['rev'] = rev;
+        return await _json(req, 200, snap);
       }
       return await _json(req, 404, {'error': 'not_found'});
     } catch (e, st) {
@@ -236,6 +266,22 @@ class SyncServer {
       } on SyncRejected catch (e) {
         results.add({'saleId': id, 'status': 'rejected', 'error': e.code});
       }
+    }
+    if (dropAcksAfterSave > 0) {
+      dropAcksAfterSave--;
+      final s = await req.response.detachSocket(writeHeaders: false);
+      s.destroy();
+      return;
+    }
+    return _json(req, 200, {'results': results});
+  }
+
+  /// Phone changes, applied in the order sent; each answered separately.
+  Future<void> _ops(HttpRequest req, PairedDevice device) async {
+    final b = await _body(req);
+    final results = <Map<String, dynamic>>[];
+    for (final raw in (b['ops'] as List? ?? const [])) {
+      results.add(await store.applyOp((raw as Map).cast<String, dynamic>(), device.id));
     }
     if (dropAcksAfterSave > 0) {
       dropAcksAfterSave--;

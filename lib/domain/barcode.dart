@@ -28,3 +28,46 @@ String nextInternalEan13({required int seq}) {
   final body = '20${seq.toString().padLeft(10, '0')}';
   return '$body${ean13CheckDigit(body)}';
 }
+
+/// A code read by the camera or a scanner, cleaned but kept as text:
+/// leading zeros stay (`0012` is not `12`). Spaces and control characters
+/// that some scanners add (Enter, tab, GS) are removed.
+String cleanScannedCode(String raw) =>
+    raw.replaceAll(RegExp(r'[\s\x00-\x1F\x7F]'), '');
+
+/// Other spellings of the same printed code to try when the exact text is
+/// not found: a UPC-A label (12 digits) is read as EAN-13 with a leading
+/// `0` by some readers, and the other way round.
+List<String> barcodeVariants(String code) {
+  final c = cleanScannedCode(code);
+  if (RegExp(r'^\d{12}$').hasMatch(c)) return ['0$c'];
+  if (RegExp(r'^0\d{12}$').hasMatch(c)) return [c.substring(1)];
+  return const [];
+}
+
+/// Stops one label from being counted again and again while the camera
+/// stays pointed at it: a code is accepted, then ignored as long as it
+/// keeps being seen; it counts again only after it left the camera for
+/// [gap] (or when another code was accepted in between).
+class ScanDeduper {
+  ScanDeduper({this.gap = const Duration(milliseconds: 1500)});
+  final Duration gap;
+  String? _last;
+  DateTime? _lastSeen;
+
+  /// True when [code] seen at [now] is a new reading to act on.
+  bool accept(String code, DateTime now) {
+    final same = code == _last &&
+        _lastSeen != null &&
+        now.difference(_lastSeen!) < gap;
+    _lastSeen = now;
+    if (same) return false;
+    _last = code;
+    return true;
+  }
+
+  void reset() {
+    _last = null;
+    _lastSeen = null;
+  }
+}

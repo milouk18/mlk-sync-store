@@ -115,7 +115,7 @@ jobs:
         with:
           tag_name: ${{ github.ref == 'refs/heads/feat/shop-sync-ready' && 'test-shop-sync' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'test-wifi-sync' || 'test' }}
           target_commitish: ${{ github.sha }}
-          name: ${{ github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — المحل: حاسوب + هاتف + الفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
+          name: ${{ github.ref == 'refs/heads/feat/shop-sync-ready' && 'نسخة تجريبية — حاسوب وهاتف والفواتير' || github.ref == 'refs/heads/feat/local-wifi-sync' && 'نسخة تجريبية — ربط الهاتف بالحاسوب عبر Wi-Fi' || 'نسخة تجريبية — MLK Sync Store' }}
           prerelease: true
           body: |
             نسخة للتجربة فقط (تتحدث تلقائياً مع كل تعديل).

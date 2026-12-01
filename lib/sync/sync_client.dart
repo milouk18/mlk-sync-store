@@ -279,8 +279,8 @@ class SyncClient {
   Future<void> start() async {
     await refresh();
     _timer?.cancel();
-    _timer = Timer.periodic(interval, (_) => unawaited(syncNow()));
-    unawaited(syncNow());
+    _timer = Timer.periodic(interval, (_) => _background());
+    _background();
   }
 
   void dispose() {
@@ -288,8 +288,15 @@ class SyncClient {
     _timer = null;
   }
 
+  /// A round nobody waits for (timer, after a sale): an error there (the
+  /// app closing its database mid-round) must never crash the app; the next
+  /// round retries.
+  void _background() => unawaited(syncNow().then<void>((_) {}, onError: (Object e) {
+        debugPrint('background sync: $e');
+      }));
+
   /// Sync soon (after a sale).
-  void kick() => unawaited(syncNow());
+  void kick() => _background();
 
   /// Reloads the status from the database (link + pending count).
   Future<void> refresh() async {

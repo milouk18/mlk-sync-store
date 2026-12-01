@@ -46,9 +46,12 @@ void main() {
     // Open the customer, pay 100 DA.
     await tester.tap(find.byKey(Key('customer-$karim')));
     await settle(tester);
+    await tester.pump(const Duration(seconds: 1)); // page transition
+    await settle(tester);
     expect(find.byKey(const Key('customerBalance')), findsOneWidget);
     await tester.tap(find.byKey(const Key('addPayment')));
     await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
     await tester.enterText(find.byKey(const Key('paymentAmount')), '100');
     await tester.tap(find.byKey(const Key('savePayment')));
     await settle(tester);

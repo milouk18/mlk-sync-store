@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/permissions.dart';
+import 'auth_service.dart';
 import '../domain/period.dart';
 import 'catalog_service.dart';
 
@@ -206,8 +208,10 @@ class InventoryService {
   Future<StockChange> adjustStock(String productId, int delta,
       {String? note, DateTime? at}) async {
     if (delta == 0) throw ArgumentError.value(delta, 'delta', 'must not be 0');
+    db.access.require(Perm.manageStock);
     final r = await db.transaction(() async {
       await _exists(productId);
+      await db.audit('stock.adjust', entity: 'product', entityId: productId, after: {'delta': delta, 'note': note});
       final opId = newId();
       await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
             productId: productId,
@@ -234,8 +238,11 @@ class InventoryService {
     if (countedQty < 0) {
       throw ArgumentError.value(countedQty, 'countedQty', 'must be ≥ 0');
     }
+    db.access.require(Perm.manageStock);
     final r = await db.transaction(() async {
       await _exists(productId);
+      await db.audit('stock.count', entity: 'product', entityId: productId,
+          before: {'stock': await stockOf(productId)}, after: {'counted': countedQty});
       final c = await submitCount(
           id: newId(), productId: productId, countedQty: countedQty,
           at: at ?? DateTime.now(), note: note);

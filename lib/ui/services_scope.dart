@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
 import '../services/cash_service.dart';
+import '../services/auth_service.dart';
 import '../services/backup_service.dart';
 import '../services/catalog_service.dart';
 import '../services/customer_service.dart';
@@ -37,6 +38,9 @@ class Services {
 
   final AppDatabase db;
   late final BackupService backup = BackupService(db);
+
+  /// Accounts, signing in, permissions of the session.
+  late final AuthService auth = AuthService(db);
 
   /// Cashier layout, shortcuts, home tiles, receipt paper of this device.
   late final UiPrefs ui = UiPrefs(db);

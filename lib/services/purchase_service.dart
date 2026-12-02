@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/permissions.dart';
+import 'auth_service.dart';
 import '../domain/pricing.dart';
 import 'catalog_service.dart';
 
@@ -109,6 +111,7 @@ class PurchaseService {
     required List<PurchaseLineInput> lines,
     DateTime? at,
   }) {
+    db.access.require(Perm.purchases);
     if (lines.isEmpty) {
       throw ArgumentError.value(lines, 'lines', 'must not be empty');
     }

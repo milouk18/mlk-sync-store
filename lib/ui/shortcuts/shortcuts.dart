@@ -44,6 +44,7 @@ enum PosAction {
   priceCheck,
   cashSession,
   todaySales,
+  customerDisplay,
 }
 
 /// A key with its modifiers, saved as text (`ctrl+keyB`, `f10`).

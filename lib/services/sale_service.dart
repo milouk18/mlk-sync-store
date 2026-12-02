@@ -2,7 +2,10 @@ import 'package:drift/drift.dart';
 
 import '../data/database.dart';
 import '../domain/payment.dart';
+import '../domain/permissions.dart';
 import '../domain/pricing.dart';
+import 'auth_service.dart';
+import 'customer_service.dart';
 import 'catalog_service.dart';
 
 class BelowCostException implements Exception {
@@ -16,6 +19,21 @@ class BelowCostException implements Exception {
 }
 
 /// Only expired stock is left for this product.
+/// Selling more than the stock needs the «negative stock» permission.
+class NegativeStockException implements Exception {
+  const NegativeStockException(this.productId, this.available);
+  final String productId;
+  final int available;
+}
+
+/// The customer's debt would go over his limit.
+class DebtLimitException implements Exception {
+  const DebtLimitException(this.customerId, {required this.limitCentimes, required this.balanceCentimes});
+  final String customerId;
+  final int limitCentimes;
+  final int balanceCentimes;
+}
+
 class ExpiredBatchException implements Exception {
   ExpiredBatchException(this.productId);
   final String productId;
@@ -172,6 +190,7 @@ class SaleService {
       bool cancelAll = false,
       String? note,
       DateTime? at}) async {
+    db.access.require(cancelAll ? Perm.cancelInvoices : Perm.returns);
     final id = await db.transaction(() async {
       final returnId = newId();
       await applyReturn(
@@ -183,6 +202,8 @@ class SaleService {
         at: at ?? DateTime.now(),
       );
       await onReturnInTransaction?.call(returnId);
+      await db.audit(cancelAll ? 'sale.cancel' : 'sale.return',
+          entity: 'sale', entityId: saleId, after: {'return': returnId, 'qty': qtyByProduct, 'note': note});
       return returnId;
     });
     onCommitted?.call();
@@ -287,10 +308,27 @@ class SaleService {
     }
     final total = lines.fold<int>(0, (a, l) => a + l.totalCentimes);
     validatePayment(payment, total);
+    final access = db.access;
+    access.require(Perm.sell);
+    if (payment.debtCentimes > 0) access.require(Perm.debtSale);
+    if (allowBelowCost) access.require(Perm.sellBelowCost);
     final when = at ?? DateTime.now();
     final today = _dayOf(when);
 
     return db.transaction(() async {
+      // Debt limit of the customer (balance after this sale).
+      if (payment.debtCentimes > 0 && payment.customerId != null) {
+        final c = await (db.select(db.customers)..where((x) => x.id.equals(payment.customerId!)))
+            .getSingleOrNull();
+        final limit = c?.debtLimitCentimes;
+        if (limit != null) {
+          final owed = await CustomerService(db).balanceOf(payment.customerId!);
+          if (owed + payment.debtCentimes > limit) {
+            throw DebtLimitException(payment.customerId!, limitCentimes: limit, balanceCentimes: owed);
+          }
+        }
+      }
+      final overrides = <Map<String, Object?>>[];
       final saleId = newId();
       await db.into(db.sales).insert(SalesCompanion.insert(
             id: Value(saleId),
@@ -312,6 +350,15 @@ class SaleService {
             .getSingleOrNull();
         if (product == null) throw ProductNotFoundException(l.productId);
 
+        // A price other than the product's own prices: discount (lower)
+        // or price change (higher / no price), each its own permission.
+        final tiers = await (db.select(db.productPrices)..where((p) => p.productId.equals(l.productId))).get();
+        final own = {for (final t in tiers) t.priceCentimes};
+        if (!own.contains(l.unitPriceCentimes)) {
+          final lowest = own.isEmpty ? null : own.reduce((a, b) => a < b ? a : b);
+          access.require(lowest != null && l.unitPriceCentimes < lowest ? Perm.discount : Perm.editPrices);
+          overrides.add({'product': l.productId, 'price': l.unitPriceCentimes, 'list': own.toList()});
+        }
         final cost = await _actualCost(product);
         if (!allowBelowCost &&
             cost != null &&
@@ -354,10 +401,20 @@ class SaleService {
           lastSalePriceCentimes: Value(l.unitPriceCentimes),
           updatedAt: Value(DateTime.now()),
         ));
-        if (await catalog.stockOf(l.productId) < 0 &&
-            !negative.contains(l.productId)) {
+        final stockAfter = await catalog.stockOf(l.productId);
+        if (stockAfter < 0 && !negative.contains(l.productId)) {
+          if (!access.can(Perm.negativeStock)) {
+            throw NegativeStockException(l.productId, stockAfter + l.qty);
+          }
           negative.add(l.productId);
         }
+      }
+      if (overrides.isNotEmpty || allowBelowCost || negative.isNotEmpty) {
+        await db.audit('sale.override', entity: 'sale', entityId: saleId, after: {
+          if (overrides.isNotEmpty) 'prices': overrides,
+          if (allowBelowCost) 'belowCost': true,
+          if (negative.isNotEmpty) 'negativeStock': negative,
+        });
       }
       await onSaleInTransaction?.call(saleId);
       return SaleResult(saleId, negative);

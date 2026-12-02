@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/permissions.dart';
+import 'auth_service.dart';
 import '../domain/digits.dart';
 import '../domain/text_search.dart';
 
@@ -78,6 +80,7 @@ class CustomerService {
   /// Adds a customer; refuses a duplicate unless [allowDuplicate].
   Future<String> addCustomer({required String name, String? phone, bool allowDuplicate = false}) async {
     if (name.trim().isEmpty) throw ArgumentError.value(name, 'name', 'required');
+    db.access.require(Perm.manageCustomers);
     if (!allowDuplicate) {
       final d = await findDuplicate(name, phone);
       if (d != null) throw DuplicateCustomerException(d);
@@ -163,9 +166,21 @@ class CustomerService {
   Future<int> totalDebts() async =>
       (await balances()).values.where((v) => v > 0).fold<int>(0, (a, v) => a + v);
 
+  /// Highest debt allowed for the customer (null: no limit).
+  Future<void> setDebtLimit(String customerId, int? limitCentimes) async {
+    db.access.require(Perm.manageCustomers);
+    if (limitCentimes != null && limitCentimes < 0) throw ArgumentError.value(limitCentimes, 'limit');
+    final before = await (db.select(db.customers)..where((c) => c.id.equals(customerId))).getSingle();
+    await (db.update(db.customers)..where((c) => c.id.equals(customerId)))
+        .write(CustomersCompanion(debtLimitCentimes: Value(limitCentimes), updatedAt: Value(DateTime.now())));
+    await db.audit('customer.limit', entity: 'customer', entityId: customerId,
+        before: {'limit': before.debtLimitCentimes}, after: {'limit': limitCentimes});
+  }
+
   /// Records money paid back (partial or full). Never more than owed.
   Future<String> recordPayment(String customerId, int amountCentimes,
       {String? note, DateTime? at}) async {
+    db.access.require(Perm.manageCustomers);
     final id = await db.transaction(() async {
       // Checked inside the transaction: two payments typed at the same time
       // (double tap) can never take the debt below zero.

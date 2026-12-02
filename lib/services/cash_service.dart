@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/permissions.dart';
+import 'auth_service.dart';
 
 /// A drawer is already open (close it first) / none is open.
 class CashDrawerStateException implements Exception {
@@ -99,6 +101,7 @@ class CashService {
 
   Future<String> open(int openingCentimes, {DateTime? at}) async {
     if (openingCentimes < 0) throw ArgumentError.value(openingCentimes, 'opening');
+    db.access.require(Perm.openDrawer);
     return db.transaction(() async {
       if (await openSession() != null) throw CashDrawerStateException('already_open');
       final id = newId();
@@ -151,9 +154,12 @@ class CashService {
   /// Closes the drawer with the counted cash; returns the difference
   /// (counted − expected).
   Future<int> close(int countedCentimes, {DateTime? at}) async {
+    db.access.require(Perm.openDrawer);
     final when = at ?? DateTime.now();
     final st = await status(now: when);
     if (st == null) throw CashDrawerStateException('not_open');
+    await db.audit('drawer.close', entity: 'drawer', entityId: st.session.id,
+        after: {'expected': st.expectedCentimes, 'counted': countedCentimes});
     await (db.update(db.cashSessions)..where((x) => x.id.equals(st.session.id))).write(
         CashSessionsCompanion(
             closedAt: Value(when),
@@ -178,6 +184,7 @@ class CashService {
     DateTime? at,
   }) async {
     if (kind != expense && kind != income) throw ArgumentError.value(kind, 'kind');
+    db.access.require(Perm.openDrawer);
     if (amountCentimes <= 0) throw ArgumentError.value(amountCentimes, 'amount');
     if (category.trim().isEmpty) throw ArgumentError.value(category, 'category');
     final id = await db.transaction(() async {
@@ -215,6 +222,7 @@ class CashService {
   /// Totals of [from, to) for every device whose data is here (on the
   /// computer: the whole shop).
   Future<PeriodReport> report(DateTime from, DateTime to) async {
+    db.access.require(Perm.viewReports);
     final v = [Variable.withDateTime(from), Variable.withDateTime(to)];
     final row = await db.customSelect(
         'SELECT count(*) AS n, coalesce(SUM(total_centimes), 0) AS t, '

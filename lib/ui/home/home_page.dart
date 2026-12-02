@@ -46,7 +46,10 @@ class HomePage extends StatelessWidget {
     return ValueListenableBuilder<HomeLayout>(
       valueListenable: ui.home,
       builder: (context, layout, _) {
-        final ids = [for (final id in layout.visible) if (id != 'link' || hasLink) id];
+        final ids = [
+          for (final id in layout.visible)
+            if ((id != 'link' || hasLink) && canOpen(services.db.access, destOfTile(id))) id
+        ];
         return LayoutBuilder(builder: (context, c) {
           // Phones: two or three big squares per row; computers: as many
           // as fit at the chosen size.

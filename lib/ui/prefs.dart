@@ -44,6 +44,7 @@ const defaultPosButtons = <PosAction>[
   PosAction.printInvoice,
   PosAction.cashSession,
   PosAction.todaySales,
+  PosAction.customerDisplay,
   PosAction.fullScreen,
   PosAction.debtSale,
   PosAction.pay,
@@ -253,6 +254,7 @@ class UiPrefs {
         paper = SavedPref(db, 'print.paper', InvoicePaper.roll80,
             (j) => InvoicePaper.values.firstWhere((p) => p.name == j['paper'], orElse: () => InvoicePaper.roll80),
             (v) => {'paper': v.name}),
+        beep = SavedPref(db, 'pos.beep', true, (j) => j['on'] != false, (v) => {'on': v}),
         favorites = SavedPref(db, 'pos.favorites', const <String>[],
             (j) => [for (final x in (j['ids'] as List? ?? const [])) '$x'], (v) => {'ids': v});
 
@@ -261,6 +263,9 @@ class UiPrefs {
   final SavedPref<PosLayout> pos;
   final SavedPref<HomeLayout> home;
   final SavedPref<InvoicePaper> paper;
+
+  /// Sound when a barcode is read (Settings → Cashier screen).
+  final SavedPref<bool> beep;
 
   /// Products pinned on the cashier screen.
   final SavedPref<List<String>> favorites;
@@ -274,6 +279,7 @@ class UiPrefs {
         pos.load(),
         home.load(),
         paper.load(),
+        beep.load(),
         favorites.load(),
       ]);
 

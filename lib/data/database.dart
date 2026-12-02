@@ -2,6 +2,8 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../domain/permissions.dart';
+
 part 'database.g.dart';
 
 const _uuid = Uuid();
@@ -153,6 +155,9 @@ class Customers extends Table with SyncColumns {
   TextColumn get id => text().clientDefault(newId)();
   TextColumn get name => text()();
   TextColumn get phone => text().nullable()();
+
+  /// Highest debt allowed (null: no limit). v8.
+  IntColumn get debtLimitCentimes => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -402,6 +407,49 @@ class PairedDevices extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Accounts of the people working in the shop (v8). The secret code is
+/// never stored: only a slow salted hash (PBKDF2-SHA256).
+@DataClassName('AppUser')
+class AppUsers extends Table {
+  TextColumn get id => text().clientDefault(newId)();
+  TextColumn get name => text()();
+
+  /// [Role] name.
+  TextColumn get role => text()();
+
+  /// `pbkdf2-sha256$iterations$salt$hash` (base64).
+  TextColumn get pinHash => text()();
+
+  /// Allowed [Perm] names, comma separated.
+  TextColumn get perms => text()();
+  BoolColumn get active => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Who did what, when, on which device, with the values before and after
+/// (v8). Rows are only ever added.
+@DataClassName('AuditEntry')
+class AuditEntries extends Table {
+  TextColumn get id => text().clientDefault(newId)();
+  DateTimeColumn get at => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get userId => text().nullable()();
+  TextColumn get userName => text().nullable()();
+  TextColumn get device => text().nullable()();
+  TextColumn get action => text()();
+  TextColumn get entity => text().nullable()();
+  TextColumn get entityId => text().nullable()();
+
+  /// JSON of the values before / after the change.
+  TextColumn get before => text().nullable()();
+  TextColumn get after => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Small key/value store (barcode sequence, language, …).
 class Settings extends Table {
   TextColumn get key => text()();
@@ -439,6 +487,8 @@ class Settings extends Table {
     HubCustomerBalances,
     CashSessions,
     CashEntries,
+    AppUsers,
+    AuditEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -449,7 +499,11 @@ class AppDatabase extends _$AppDatabase {
       AppDatabase(driftDatabase(name: 'mlk_sync_store'));
 
   /// Version of the database layout of this release.
-  static const currentSchema = 7;
+  static const currentSchema = 8;
+
+  /// What the signed-in user may do; every service checks it. Open (all
+  /// allowed) until the owner creates accounts.
+  Access access = const OpenAccess();
 
   @override
   int get schemaVersion => currentSchema;
@@ -526,6 +580,15 @@ class AppDatabase extends _$AppDatabase {
               if (!await _hasTable(t.actualTableName)) await m.createTable(t);
             }
           }
+          // v8: user accounts, audit log, customer debt limit.
+          if (from < 8) {
+            for (final t in <TableInfo>[appUsers, auditEntries]) {
+              if (!await _hasTable(t.actualTableName)) await m.createTable(t);
+            }
+            if (!await _hasColumn('customers', 'debt_limit_centimes')) {
+              await m.addColumn(customers, customers.debtLimitCentimes);
+            }
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
@@ -559,6 +622,7 @@ class AppDatabase extends _$AppDatabase {
     'idx_stock_counts_product': 'stock_counts (product_id, at)',
     'idx_sync_outbox_state': 'sync_outbox (state)',
     'idx_sync_ops_state': 'sync_ops (state, kind)',
+    'idx_audit_at': 'audit_entries (at)',
   };
 
   Future<void> createIndexes() async {

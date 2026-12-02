@@ -136,6 +136,9 @@ class PrintService {
   /// roll, A5, A4…).
   Future<Uint8List> invoicePdf({
     required String shopName,
+    String shopPhone = '',
+    String shopAddress = '',
+    String footer = '',
     required String number,
     required DateTime at,
     required String source,
@@ -166,6 +169,10 @@ class PrintService {
           pw.Text(shopName,
               textAlign: pw.TextAlign.center,
               style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+        if (shopAddress.isNotEmpty)
+          pw.Text(shopAddress, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: fs)),
+        if (shopPhone.isNotEmpty)
+          pw.Text(shopPhone, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: fs)),
         pw.Text('${t('فاتورة', 'Facture', 'Invoice')} $number', textAlign: pw.TextAlign.center),
         pw.Text(when, textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
         pw.Text('${t('المصدر', 'Origine', 'Source')}: $source',
@@ -207,6 +214,10 @@ class PrintService {
             pw.Expanded(child: pw.Text(t('مرتجع', 'Retour', 'Return'))),
             pw.Text('− ${formatDzd(returnedCentimes, lang)}'),
           ]),
+        if (footer.isNotEmpty) ...[
+          pw.SizedBox(height: 6),
+          pw.Text(footer, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: fs)),
+        ],
       ]),
     ));
     return doc.save();

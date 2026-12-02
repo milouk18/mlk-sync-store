@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pointycastle/export.dart' as pc;
 
 import '../data/database.dart';
+import '../domain/permissions.dart';
+import 'auth_service.dart';
 
 /// Why a backup file could not be restored.
 enum BackupError {
@@ -124,6 +126,7 @@ class BackupService {
 
   /// Saves a backup in this device's backup folder and returns it.
   Future<StoredBackup> saveToFolder({String? password, bool automatic = false}) async {
+    if (!automatic) db.access.require(Perm.backupRestore);
     final bytes = await createBytes(password: password);
     final now = DateTime.now();
     final dir = await folder();
@@ -187,6 +190,7 @@ class BackupService {
   /// A backup made by an older release is accepted: what it does not have
   /// yet (new tables, new columns) starts empty or with its default value.
   Future<void> restore(Uint8List bytes, {String? password, bool saveCurrentFirst = true}) async {
+    db.access.require(Perm.backupRestore);
     final info = inspect(bytes);
     if (info.schema > db.schemaVersion) throw const BackupException(BackupError.tooNew);
     final raw = await _openInBackground(bytes, password);
@@ -218,6 +222,7 @@ class BackupService {
       await work.delete(recursive: true);
     }
     db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
+    await db.audit('backup.restore', after: {'schema': info.schema, 'createdAt': info.createdAt.toIso8601String()});
   }
 
   // ── before the database is opened ──────────────────────────────────

@@ -55,9 +55,15 @@ Future<Uint8List?> saleInvoicePdf(BuildContext context, String saleId,
   final debt = await inv.debtOf(saleId);
   final db = services.db;
   final shop = await db.readSetting('shop.name') ?? await db.readSetting('link.shop') ?? '';
+  final phone = await db.readSetting('shop.phone') ?? '';
+  final address = await db.readSetting('shop.address') ?? '';
+  final footer = await db.readSetting('shop.footer') ?? '';
   final ps = await printService();
   return ps.invoicePdf(
     shopName: shop,
+    shopPhone: phone,
+    shopAddress: address,
+    footer: footer,
     number: s.displayNumber,
     at: s.at,
     source: s.fromThisDevice ? t['thisDevice'] : (s.deviceName ?? t['phoneDevice']),

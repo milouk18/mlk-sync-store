@@ -3,8 +3,10 @@ import 'package:drift/drift.dart';
 import '../data/database.dart';
 import '../domain/barcode.dart';
 import '../domain/digits.dart';
+import '../domain/permissions.dart';
 import '../domain/pricing.dart';
 import '../domain/text_search.dart';
+import 'auth_service.dart';
 
 const maxImagesPerProduct = 6;
 
@@ -146,8 +148,18 @@ class CatalogService {
   // ---------------------------------------------------------------- products
 
   Future<String> saveProduct(ProductInput input) {
+    db.access.require(Perm.manageProducts);
     return _change<String>((id) => id, () async {
       final id = input.id ?? newId();
+      // Prices before the change (permission and audit log).
+      final oldPrices = {
+        for (final p in await (db.select(db.productPrices)..where((x) => x.productId.equals(id))).get())
+          p.tier: p.priceCentimes
+      };
+      final newPrices = {for (final e in input.tierPrices.entries) e.key.name: e.value};
+      final pricesChanged = oldPrices.length != newPrices.length ||
+          newPrices.entries.any((e) => oldPrices[e.key] != e.value);
+      if (input.id != null && pricesChanged) db.access.require(Perm.editPrices);
       final codes = input.barcodes.map(normalizeBarcode).where((c) => c.isNotEmpty).toSet();
 
       if (codes.isNotEmpty) {
@@ -197,6 +209,13 @@ class CatalogService {
               tier: e.key.name,
               priceCentimes: e.value,
             ));
+      }
+      if (input.id == null) {
+        await db.audit('product.create', entity: 'product', entityId: id, after: {'name': input.nameAr, 'prices': newPrices});
+      } else if (pricesChanged) {
+        await db.audit('product.prices', entity: 'product', entityId: id, before: oldPrices, after: newPrices);
+      } else {
+        await db.audit('product.update', entity: 'product', entityId: id, after: {'name': input.nameAr});
       }
       return id;
     });
@@ -296,6 +315,8 @@ class CatalogService {
   /// Hides the product from sale and lists (history is kept), or shows it again.
   Future<void> setArchived(String productId, bool archived) =>
       _change<String>((id) => id, () async {
+        db.access.require(Perm.manageProducts);
+        await db.audit(archived ? 'product.archive' : 'product.unarchive', entity: 'product', entityId: productId);
         final n = await (db.update(db.products)..where((p) => p.id.equals(productId)))
             .write(ProductsCompanion(archived: Value(archived), updatedAt: Value(DateTime.now())));
         if (n == 0) throw ProductNotFoundException(productId);
@@ -316,6 +337,7 @@ class CatalogService {
   /// device's (000 on the computer, given by the computer to each phone),
   /// so two linked devices never make the same code.
   Future<String> generateBarcode(String productId) {
+    db.access.require(Perm.manageProducts);
     return _change<String>((_) => productId, () async {
       var seq = int.tryParse(await db.readSetting('barcode128Seq') ?? '') ?? 0;
       final block = int.tryParse(await db.readSetting(barcodeBlockKey) ?? '') ?? 0;
@@ -378,10 +400,12 @@ class CatalogService {
   /// refused ([ProductHasHistoryException]): archive it instead, so invoices
   /// and the inventory stay right.
   Future<void> deleteProduct(String productId) async {
+    db.access.require(Perm.manageProducts);
     await db.transaction(() async {
       final p = await (db.select(db.products)..where((x) => x.id.equals(productId)))
           .getSingleOrNull();
       if (p == null) throw ProductNotFoundException(productId);
+      await db.audit('product.delete', entity: 'product', entityId: productId, before: {'name': p.nameAr});
       if (await hasHistory(productId)) throw ProductHasHistoryException(productId);
       await (db.delete(db.productBarcodes)..where((x) => x.productId.equals(productId))).go();
       await (db.delete(db.productPrices)..where((x) => x.productId.equals(productId))).go();
@@ -457,6 +481,7 @@ class CatalogService {
     String? viber,
     String? email,
   }) async {
+    db.access.require(Perm.manageProducts);
     final id = newId();
     await db.into(db.suppliers).insert(SuppliersCompanion.insert(
           id: Value(id),
@@ -493,6 +518,13 @@ class CatalogService {
     if (unitCostCentimes < 0) {
       throw ArgumentError.value(unitCostCentimes, 'unitCostCentimes', 'must be ≥ 0');
     }
+    db.access.require(Perm.manageProducts);
+    final before = await (db.select(db.supplierPrices)
+          ..where((x) => x.productId.equals(productId) & x.supplierId.equals(supplierId)))
+        .getSingleOrNull();
+    await db.audit('supplier.price', entity: 'product', entityId: productId,
+        before: before == null ? null : {'supplier': supplierId, 'cost': before.unitCostCentimes},
+        after: {'supplier': supplierId, 'cost': unitCostCentimes});
     await db.into(db.supplierPrices).insertOnConflictUpdate(
           SupplierPricesCompanion.insert(
             productId: productId,
@@ -523,6 +555,7 @@ class CatalogService {
   // ------------------------------------------------------------------ images
 
   Future<String> addImage(String productId, String localPath) {
+    db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       final existing = await _images(productId);
       if (existing.length >= maxImagesPerProduct) throw TooManyImagesException();
@@ -539,6 +572,7 @@ class CatalogService {
   }
 
   Future<void> setMainImage(String productId, String imageId) {
+    db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       await (db.update(db.productImages)..where((i) => i.productId.equals(productId)))
           .write(const ProductImagesCompanion(isMain: Value(false)));
@@ -548,6 +582,7 @@ class CatalogService {
   }
 
   Future<void> reorderImages(String productId, List<String> orderedIds) {
+    db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       for (var i = 0; i < orderedIds.length; i++) {
         await (db.update(db.productImages)
@@ -559,6 +594,7 @@ class CatalogService {
   }
 
   Future<void> removeImage(String imageId) {
+    db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       final img = await (db.select(db.productImages)..where((i) => i.id.equals(imageId)))
           .getSingleOrNull();

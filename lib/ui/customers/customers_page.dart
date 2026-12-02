@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
 import '../../domain/money.dart';
+import '../../domain/permissions.dart';
 import '../../services/customer_service.dart';
 import '../common.dart';
 import '../print/print_ui.dart';
@@ -201,6 +202,38 @@ class CustomerDetailPage extends StatefulWidget {
 class _CustomerDetailPageState extends State<CustomerDetailPage> {
   int balance = 0;
   List<StatementLine>? lines;
+  late int? limit = widget.customer.debtLimitCentimes;
+
+  Future<void> _setLimit() async {
+    final t = context.t;
+    final c = TextEditingController(text: limit == null ? '' : dzdInput(limit!));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(t['debtLimit']),
+        content: TextField(
+          key: const Key('debtLimitValue'),
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: t['debtLimit'], helperText: t['debtLimitHint']),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
+          FilledButton(key: const Key('debtLimitSave'), onPressed: () => Navigator.pop(d, true), child: Text(t['save'])),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final v = c.text.trim().isEmpty ? null : parseDzd(c.text);
+    if (c.text.trim().isNotEmpty && v == null) return context.toast(t['invalidNumber']);
+    try {
+      await ServicesScope.of(context).customers.setDebtLimit(widget.customer.id, v);
+      if (mounted) setState(() => limit = v);
+    } on PermissionDenied {
+      if (mounted) context.toast(t['permDenied']);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -337,6 +370,16 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: balance > 0 ? Brand.danger : null)),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            key: const Key('debtLimitTile'),
+            leading: const Icon(Icons.speed_outlined),
+            title: Text(t['debtLimit']),
+            subtitle: Text(limit == null ? t['debtLimitHint'] : context.dzd(limit!)),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: _setLimit,
           ),
         ),
         if (linked)

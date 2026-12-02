@@ -11,13 +11,20 @@ import 'sync/sync_client.dart';
 import 'sync/sync_server.dart';
 import 'services/backup_service.dart';
 import 'ui/appearance.dart';
+import 'ui/customer_display.dart';
 import 'ui/locale_controller.dart';
+import 'ui/login/login_page.dart';
 import 'ui/services_scope.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Second window for the customer: never opens the shop's database.
+  if (args.contains('--customer-display')) {
+    runApp(const CustomerDisplayApp());
+    return;
+  }
   // A copy of the shop's data before the database is upgraded, and a
   // restore chosen in the settings is put in place before opening it.
   await BackupService.beforeOpen();
@@ -38,6 +45,8 @@ Future<void> main() async {
   final services = Services(db, hub: hub, client: client);
   // Shortcuts, cashier layout, home tiles, receipt paper of this device.
   await services.ui.ensureLoaded();
+  // Accounts: when the owner created some, the app asks who is working.
+  await services.auth.load();
   // One automatic backup a day (the last ones are kept), a minute after
   // start so it never slows the opening.
   Timer(const Duration(minutes: 1), () => services.backup.autoBackupIfDue());
@@ -119,7 +128,7 @@ class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
             child: child ?? const SizedBox.shrink(),
           );
         },
-        home: AppShell(locale: locale, appearance: appearance),
+        home: AuthGate(child: (_) => AppShell(locale: locale, appearance: appearance)),
         ),
       );
       },

@@ -1,9 +1,9 @@
 name: mlk_sync_store
 description: MLK Sync Store — برنامج تسيير محلات بالمزامنة
 publish_to: 'none'
-# Android versionCode = ABI × 1000 + build: 64-bit 2005 (> 2004 of
-# test-pro-v1-settings), so it installs as an update.
-version: 0.5.0+5
+# Android versionCode = ABI × 1000 + build: 64-bit 2006 (> 2005 of
+# test-pro-ui-v1), so it installs as an update.
+version: 0.6.0+6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -34,6 +34,8 @@ dependencies:
   # backup to Drive / WhatsApp / Files from the phone.
   file_selector: ^1.0.3
   share_plus: ^11.0.0
+  # Real full screen of the Windows window (cashier F11, customer display).
+  window_manager: ^0.5.1
 
 dev_dependencies:
   flutter_test:

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../../data/database.dart';
 import '../../domain/barcode.dart';
 import '../../domain/money.dart';
 import '../../domain/payment.dart';
+import '../../domain/permissions.dart';
 import '../../domain/pricing.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/catalog_service.dart';
@@ -15,6 +17,7 @@ import '../../services/sale_service.dart';
 import '../../sync/sync_client.dart';
 import '../cash/cash_page.dart';
 import '../common.dart';
+import '../customer_display.dart';
 import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../design/design.dart';
@@ -23,6 +26,7 @@ import '../prefs.dart';
 import '../print/print_ui.dart';
 import '../products/product_edit_page.dart';
 import '../scan/barcode_scan_page.dart';
+import '../scan/beep.dart';
 import '../services_scope.dart';
 import '../shortcuts/shortcuts.dart';
 import '../theme.dart';
@@ -55,6 +59,7 @@ IconData posActionIcon(PosAction a) => switch (a) {
       PosAction.priceCheck => Icons.price_check,
       PosAction.cashSession => Icons.point_of_sale,
       PosAction.todaySales => Icons.today_outlined,
+      PosAction.customerDisplay => Icons.connected_tv_outlined,
     };
 
 ActionTone posActionTone(PosAction a) => switch (a) {
@@ -131,8 +136,42 @@ class _SalePageState extends State<SalePage> {
     unawaited(_start());
   }
 
+  String _shopName = '';
+  List<String> _promos = const [];
+
+  /// What the customer display shows: only what the customer may see.
+  DateTime? _thanksUntil;
+
+  void _publishDisplay({bool thanks = false}) {
+    if (!DisplayFeed.instance.active || !mounted) return;
+    // «Thank you» stays a few seconds after a sale, until the next product.
+    thanks = thanks || (t.isEmpty && _thanksUntil != null && DateTime.now().isBefore(_thanksUntil!));
+    final lang = context.lang;
+    DisplayFeed.instance.publish(DisplayState(
+      lang: lang,
+      shop: _shopName,
+      thanks: thanks,
+      promos: _promos,
+      lines: thanks
+          ? const []
+          : [
+              for (final l in t.lines)
+                DisplayLine(l.view.nameFor(lang), l.qty, t.basePrice(l), l.discount, t.lineTotal(l)),
+            ],
+      totalCentimes: thanks ? (lastPaid ?? 0) - lastChange : t.total,
+      paidCentimes: thanks ? lastPaid : _paidValue,
+      changeCentimes: thanks ? lastChange : ((_paidValue ?? 0) > t.total ? _paidValue! - t.total : 0),
+    ));
+  }
+
   Future<void> _start() async {
     await ui.ensureLoaded();
+    final db = ServicesScope.of(context).db;
+    _shopName = await db.readSetting('shop.name') ?? await db.readSetting('link.shop') ?? '';
+    try {
+      final p = await db.readSetting('cd.promos');
+      if (p != null) _promos = [for (final x in jsonDecode(p) as List) '$x'];
+    } catch (_) {}
     await _loadCustomers();
     await _refreshHeld();
     await _loadCategories();
@@ -194,9 +233,23 @@ class _SalePageState extends State<SalePage> {
 
   String? _keyLabel(PosAction a) => ui.shortcuts.of(a)?.label;
 
-  /// Permission hook: every button and every shortcut goes through it,
-  /// so a shortcut can never do what its button may not.
-  bool _allowed(PosAction a) => true;
+  /// Every button and every shortcut goes through this, so a shortcut can
+  /// never do what its button may not (and the services check again).
+  bool _allowed(PosAction a) => _permOf(a).every(ServicesScope.of(context).db.access.can);
+
+  static List<Perm> _permOf(PosAction a) => switch (a) {
+        PosAction.editPrice => const [Perm.sell, Perm.editPrices],
+        PosAction.discount => const [Perm.sell, Perm.discount],
+        PosAction.debtSale => const [Perm.sell, Perm.debtSale],
+        PosAction.returnGoods => const [Perm.returns],
+        PosAction.cashSession => const [Perm.openDrawer],
+        PosAction.todaySales => const [Perm.viewReports],
+        PosAction.addProduct => const [Perm.manageProducts],
+        PosAction.back || PosAction.fullScreen => const [],
+        _ => const [Perm.sell],
+      };
+
+  bool _can(Perm p) => ServicesScope.of(context).db.access.can(p);
 
   String? _customerName(String? id) {
     if (id == null) return null;
@@ -300,6 +353,12 @@ class _SalePageState extends State<SalePage> {
         await _open(context.t['navCash'], const CashPage());
       case PosAction.todaySales:
         await _open(context.t['navDashboard'], const DashboardPage());
+      case PosAction.customerDisplay:
+        if (!await DisplayFeed.instance.open() && mounted) {
+          context.toast(context.t['cdOnlyWindows']);
+        } else {
+          _publishDisplay();
+        }
     }
   }
 
@@ -395,6 +454,7 @@ class _SalePageState extends State<SalePage> {
     final r = await _lookup(q);
     if (!mounted) return;
     scan.clear();
+    unawaited(scanFeedback(found: r.view != null, enabled: ui.beep.value));
     if (r.archived) {
       context.toast(context.t['productArchived']);
     } else if (r.view != null) {
@@ -476,6 +536,8 @@ class _SalePageState extends State<SalePage> {
           TextField(
             key: const Key('linePrice'),
             controller: price,
+            // Price changes need the «change prices» permission.
+            enabled: _can(Perm.editPrices),
             autofocus: focusPrice,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(labelText: tx['price']),
@@ -727,6 +789,10 @@ class _SalePageState extends State<SalePage> {
 
     var allowBelowCost = false;
     if (t.lines.any(belowCost)) {
+      if (!_can(Perm.sellBelowCost)) {
+        context.toast('${tx['belowCostWarn']} — ${tx['permDenied']}');
+        return _focusScan();
+      }
       allowBelowCost =
           await confirmDialog(context, title: tx['belowCostTitle'], body: tx['belowCostBody'], ok: tx['sellAnyway']);
       if (!allowBelowCost || !mounted) return _focusScan();
@@ -746,6 +812,14 @@ class _SalePageState extends State<SalePage> {
       }
     } on PaymentMismatchException {
       if (mounted) context.toast(tx['paymentMismatch']);
+    } on PermissionDenied {
+      if (mounted) context.toast(tx['permDenied']);
+    } on NegativeStockException {
+      if (mounted) context.toast(tx['negativeStockDenied']);
+    } on DebtLimitException catch (e) {
+      if (mounted) {
+        context.toast('${tx['debtLimitExceeded']}: ${context.dzd(e.balanceCentimes)} / ${context.dzd(e.limitCentimes)}');
+      }
     } on ArgumentError {
       if (mounted) context.toast(tx['paymentMismatch']);
     }
@@ -768,6 +842,14 @@ class _SalePageState extends State<SalePage> {
             ? tx['saleSavedPending']
             : tx['saleSaved']);
     _closeCurrent();
+    if (DisplayFeed.instance.active) {
+      _thanksUntil = DateTime.now().add(const Duration(seconds: 6));
+      _publishDisplay(thanks: true);
+      // Back to «welcome» / the next customer's products after a while.
+      Timer(const Duration(seconds: 6), () {
+        if (mounted) _publishDisplay();
+      });
+    }
     if (panel == 'top') unawaited(_loadPanel());
     if (client != null && linked) unawaited(_announceSync(client, result.saleId));
     _focusScan();
@@ -782,6 +864,7 @@ class _SalePageState extends State<SalePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (DisplayFeed.instance.active) WidgetsBinding.instance.addPostFrameCallback((_) => _publishDisplay());
     return Focus(
       debugLabel: 'cashier',
       canRequestFocus: false,
@@ -1333,7 +1416,8 @@ class _SalePageState extends State<SalePage> {
 
   Widget _actionGrid(PosLayout layout, double width, {int? maxRows}) {
     final tx = context.t;
-    final actions = layout.visible;
+    // Actions the signed-in user may not do are not shown at all.
+    final actions = [for (final a in layout.visible) if (_allowed(a)) a];
     double? extent;
     if (layout.columns > 0) {
       extent = ((width - (layout.columns - 1) * 6) / layout.columns).clamp(64.0, 160.0);

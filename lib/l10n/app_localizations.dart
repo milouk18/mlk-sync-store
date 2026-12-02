@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'auth_strings.dart';
 import 'en_strings.dart';
 import 'inventory_strings.dart';
 import 'pro_strings.dart';
@@ -201,6 +202,7 @@ class AppLocalizations {
   };
 
   static String? _in(String lang, String key) =>
+      authStrings[lang]?[key] ??
       uiStrings[lang]?[key] ??
       _strings[lang]?[key] ??
       syncStrings[lang]?[key] ??
@@ -213,7 +215,9 @@ class AppLocalizations {
   /// Arabic in a left-to-right screen), the others to Arabic.
   String _t(String key) {
     final lang = locale.languageCode;
-    if (lang == 'en') return uiStrings['en']![key] ?? enStrings[key] ?? _in('fr', key) ?? key;
+    if (lang == 'en') {
+      return authStrings['en']![key] ?? uiStrings['en']![key] ?? enStrings[key] ?? _in('fr', key) ?? key;
+    }
     return _in(lang, key) ?? _in('ar', key) ?? key;
   }
 

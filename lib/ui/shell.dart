@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../domain/permissions.dart';
 import '../l10n/app_localizations.dart';
 import 'appearance.dart';
 import 'cash/cash_page.dart';
@@ -18,6 +19,7 @@ import 'suppliers/supplier_page.dart';
 import 'sync/link_hub_page.dart';
 import 'sync/link_phone_page.dart';
 import 'theme.dart';
+import 'window_mode.dart';
 
 /// App logo: a storefront wrapped by the two sync arrows.
 class MlkLogo extends StatelessWidget {
@@ -88,6 +90,25 @@ class AppShell extends StatefulWidget {
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
 enum Dest { sale, home, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link, settings }
+
+/// Permission needed to open a place (null: everyone signed in). The
+/// services check the same permissions again for every operation.
+Perm? destPerm(Dest d) => switch (d) {
+      Dest.sale => Perm.sell,
+      Dest.dashboard => Perm.viewReports,
+      Dest.products || Dest.suppliers => Perm.manageProducts,
+      Dest.inventory => Perm.manageStock,
+      Dest.customers => Perm.manageCustomers,
+      Dest.cash => Perm.openDrawer,
+      Dest.purchases => Perm.purchases,
+      Dest.link => Perm.manageDevices,
+      Dest.home || Dest.invoices || Dest.settings => null,
+    };
+
+bool canOpen(Access a, Dest d) {
+  final p = destPerm(d);
+  return p == null || a.can(p);
+}
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
@@ -176,6 +197,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   ValueNotifier<bool>? _fullScreen;
   void _onFullScreen() {
     if (mounted) setState(() {});
+    setRealFullScreen(_fullScreen?.value ?? false);
   }
 
   @override
@@ -197,7 +219,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (hub != null) (Dest.link, Icons.phonelink_ring, t['navLinkHub']),
       if (client != null) (Dest.link, Icons.phonelink, t['navLinkPhone']),
       (Dest.settings, Icons.settings_outlined, t['navSettings']),
-    ];
+    ].where((i) => canOpen(services.db.access, i.$1)).toList();
+    final access = services.db.access;
+    final signedIn = services.auth.current.value;
+    final signOutButton = signedIn == null
+        ? null
+        : IconButton(
+            key: const Key('signOut'),
+            tooltip: '${t['signOut']} (${signedIn.name})',
+            onPressed: services.auth.signOut,
+            icon: const Icon(Icons.logout));
     // A linked phone sells; purchases are entered on the shop computer so
     // the stock stays right on both.
     final purchases = client == null
@@ -262,7 +293,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               .toList();
       // The current place is not in this layout (the link screen when the
       // window gets narrow): show «البيع» and highlight it, and stay there.
-      if (!items.any((i) => i.$1 == current)) current = Dest.sale;
+      if (!items.any((i) => i.$1 == current)) current = items.first.$1;
       final index = items.indexWhere((i) => i.$1 == current);
       // The chosen background (Settings → Appearance) behind every screen.
       final page = ValueListenableBuilder<Appearance>(
@@ -315,7 +346,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               ),
               trailing: Padding(
                 padding: const EdgeInsets.only(top: 24),
-                child: c.maxWidth >= 1100
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (signOutButton != null)
+                    c.maxWidth >= 1100
+                        ? TextButton.icon(
+                            key: const Key('signOut'),
+                            onPressed: services.auth.signOut,
+                            icon: const Icon(Icons.logout, color: Brand.sidebarText),
+                            label: Text('${t['signOut']}\n${signedIn!.name}',
+                                style: const TextStyle(color: Brand.sidebarText)))
+                        : IconButton(
+                            key: const Key('signOut'),
+                            tooltip: t['signOut'],
+                            onPressed: services.auth.signOut,
+                            icon: const Icon(Icons.logout, color: Brand.sidebarText)),
+                  c.maxWidth >= 1100
                     ? TextButton.icon(
                         onPressed: widget.locale.toggle,
                         icon: const Icon(Icons.translate,
@@ -329,6 +374,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         icon: const Icon(Icons.translate,
                             color: Brand.sidebarText),
                       ),
+                ]),
               ),
               destinations: [
                 for (final it in items)
@@ -352,11 +398,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
           ]),
           actions: [
-            IconButton(
-                key: const Key('openInventory'),
-                tooltip: t['navInventory'],
-                onPressed: _openInventory,
-                icon: const Icon(Icons.fact_check_outlined)),
+            if (canOpen(access, Dest.inventory))
+              IconButton(
+                  key: const Key('openInventory'),
+                  tooltip: t['navInventory'],
+                  onPressed: _openInventory,
+                  icon: const Icon(Icons.fact_check_outlined)),
             if (client != null)
               ValueListenableBuilder(
                 valueListenable: client.status,
@@ -386,22 +433,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 }
               },
               itemBuilder: (_) => [
+                if (canOpen(access, Dest.dashboard))
                 PopupMenuItem(
                     key: const Key('menuDashboard'),
                     value: Dest.dashboard,
                     child: ListTile(
                         leading: const Icon(Icons.dashboard_outlined), title: Text(t['navDashboard']))),
+                if (canOpen(access, Dest.customers))
                 PopupMenuItem(
                     key: const Key('menuCustomers'),
                     value: Dest.customers,
                     child: ListTile(
                         leading: const Icon(Icons.people_alt_outlined), title: Text(t['navCustomers']))),
+                if (canOpen(access, Dest.cash))
                 PopupMenuItem(
                     key: const Key('menuCash'),
                     value: Dest.cash,
                     child: ListTile(
                         leading: const Icon(Icons.account_balance_wallet_outlined),
                         title: Text(t['navCash']))),
+                if (canOpen(access, Dest.suppliers))
                 PopupMenuItem(
                     key: const Key('menuSuppliers'),
                     value: Dest.suppliers,
@@ -414,6 +465,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         leading: const Icon(Icons.settings_outlined), title: Text(t['navSettings']))),
               ],
             ),
+            if (signOutButton != null) signOutButton,
             langButton,
           ],
         ),

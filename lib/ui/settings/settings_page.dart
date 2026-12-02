@@ -7,12 +7,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../domain/permissions.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/backup_service.dart';
 import '../appearance.dart';
 import '../locale_controller.dart';
 import '../prefs.dart';
+import 'devices_test_page.dart';
 import 'layout_settings_page.dart';
+import 'users_page.dart';
 import 'shortcuts_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
@@ -170,6 +173,9 @@ class _SettingsPageState extends State<SettingsPage> {
       return true;
     });
     if (ok != true || !mounted) return;
+    // The backup carries its own accounts: everyone signs in again.
+    services.auth.signOut();
+    await services.auth.load();
     // The backup carries its own language and appearance.
     final db = services.db;
     widget.appearance.value = (await AppearanceController.load(db)).value;
@@ -216,6 +222,8 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            ..._accountSections(t),
+            if (_can(Perm.settings))
             _section(t['appearance'], Icons.palette_outlined, [
               _label(t['themeMode']),
               SegmentedButton<ThemeMode>(
@@ -304,6 +312,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ]),
+            if (_can(Perm.settings))
             _section(t['posSettings'], Icons.point_of_sale, [
               for (final (key, icon, title, page) in [
                 ('openShortcuts', Icons.keyboard_outlined, t['kbShortcuts'], const ShortcutsPage()),
@@ -331,7 +340,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   onSelectionChanged: (s) => ServicesScope.of(context).ui.paper.update(s.first),
                 ),
               ),
+              ValueListenableBuilder<bool>(
+                valueListenable: ServicesScope.of(context).ui.beep,
+                builder: (context, on, _) => SwitchListTile(
+                  key: const Key('scanBeep'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t['scanBeep']),
+                  value: on,
+                  onChanged: (v) => ServicesScope.of(context).ui.beep.update(v),
+                ),
+              ),
+              ListTile(
+                key: const Key('openDevicesTest'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.print_outlined, color: Brand.primary),
+                title: Text(t['devicesTest']),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const DevicesTestPage())),
+              ),
             ]),
+            if (_can(Perm.settings))
+              _section(t['shopInfo'], Icons.storefront_outlined, [const ShopInfoForm()]),
+            if (_can(Perm.backupRestore))
             _section(t['backups'], Icons.backup_outlined, [
               Text(t['backupAuto']),
               const SizedBox(height: 6),
@@ -391,6 +422,75 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  bool _can(Perm p) => ServicesScope.of(context).db.access.can(p);
+
+  /// «My account» (signed in) and «Users and permissions».
+  List<Widget> _accountSections(AppLocalizations t) {
+    final services = ServicesScope.of(context);
+    final me = services.auth.current.value;
+    return [
+      if (me != null)
+        _section('${t['myAccount']} — ${me.name}', Icons.account_circle_outlined, [
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            OutlinedButton.icon(
+              key: const Key('changeMyCode'),
+              onPressed: () => _changeMyCode(me.id),
+              icon: const Icon(Icons.password),
+              label: Text(t['changeMyCode']),
+            ),
+            OutlinedButton.icon(
+              key: const Key('settingsSignOut'),
+              onPressed: services.auth.signOut,
+              icon: const Icon(Icons.logout),
+              label: Text(t['signOut']),
+            ),
+          ]),
+        ]),
+      if (_can(Perm.manageUsers))
+        _section(t['usersTitle'], Icons.admin_panel_settings_outlined, [
+          ListTile(
+            key: const Key('openUsers'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.group_outlined, color: Brand.primary),
+            title: Text(t['usersTitle']),
+            subtitle: Text(services.auth.required.value ? t['usersHint'] : t['usersNoneHint']),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const UsersPage()));
+              if (mounted) setState(() {});
+            },
+          ),
+        ]),
+    ];
+  }
+
+  Future<void> _changeMyCode(String id) async {
+    final t = AppLocalizations.of(context);
+    final a = TextEditingController(), b = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(t['changeMyCode']),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: a, obscureText: true, decoration: InputDecoration(labelText: t['loginCode'], helperText: t['usersCodeRule'])),
+          TextField(controller: b, obscureText: true, decoration: InputDecoration(labelText: t['usersCodeAgain'])),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(t['save'])),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (a.text != b.text) return _snack(t['usersCodeMismatch']);
+    try {
+      await ServicesScope.of(context).auth.setCode(id, a.text.trim());
+      _snack(t['saved']);
+    } catch (_) {
+      _snack(t['usersCodeRule']);
+    }
   }
 
   Widget _label(String text) => Padding(
@@ -566,5 +666,62 @@ class _PasswordDialogState extends State<_PasswordDialog> {
         ),
       ],
     );
+  }
+}
+
+/// Shop name, phone, address and invoice footer (printed on invoices and
+/// shown on the customer display).
+class ShopInfoForm extends StatefulWidget {
+  const ShopInfoForm({super.key});
+
+  @override
+  State<ShopInfoForm> createState() => _ShopInfoFormState();
+}
+
+class _ShopInfoFormState extends State<ShopInfoForm> {
+  static const keys = ['shop.name', 'shop.phone', 'shop.address', 'shop.footer'];
+  final ctrls = {for (final k in keys) k: TextEditingController()};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final db = ServicesScope.of(context).db;
+    for (final k in keys) {
+      db.readSetting(k).then((v) {
+        if (mounted && v != null && ctrls[k]!.text.isEmpty) ctrls[k]!.text = v;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final db = ServicesScope.of(context).db;
+    final labels = {
+      'shop.name': t['shopName'],
+      'shop.phone': t['shopPhone'],
+      'shop.address': t['shopAddress'],
+      'shop.footer': t['shopFooter'],
+    };
+    return Column(children: [
+      for (final k in keys)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: TextField(
+            key: Key(k),
+            controller: ctrls[k],
+            decoration: InputDecoration(labelText: labels[k]),
+            onChanged: (v) => db.writeSetting(k, v.trim()),
+          ),
+        ),
+    ]);
   }
 }

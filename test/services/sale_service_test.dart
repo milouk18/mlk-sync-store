@@ -5,6 +5,7 @@ import 'package:mlk_sync_store/data/database.dart';
 import 'package:mlk_sync_store/domain/payment.dart';
 import 'package:mlk_sync_store/domain/pricing.dart';
 import 'package:mlk_sync_store/services/catalog_service.dart';
+import 'package:mlk_sync_store/services/customer_service.dart';
 import 'package:mlk_sync_store/services/purchase_service.dart';
 import 'package:mlk_sync_store/services/sale_service.dart';
 
@@ -100,7 +101,7 @@ void main() {
   });
 
   test('debt sale on a customer account', () async {
-    final c = await sales.addCustomer(name: 'محمد');
+    final c = await CustomerService(db).addCustomer(name: 'محمد');
     await sales.recordSale(
       lines: [SaleLineInput(oil, 2, 18000)],
       payment: Payment.debt(36000, customerId: c),

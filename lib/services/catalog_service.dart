@@ -2,7 +2,9 @@ import 'package:drift/drift.dart';
 
 import '../data/database.dart';
 import '../domain/barcode.dart';
+import '../domain/digits.dart';
 import '../domain/pricing.dart';
+import '../domain/text_search.dart';
 
 const maxImagesPerProduct = 6;
 
@@ -235,8 +237,10 @@ class CatalogService {
     );
   }
 
-  /// Products whose name contains [query] or whose barcode starts with it.
-  /// Archived products only when [includeArchived] (or [onlyArchived]).
+  /// Products whose name or reference contains [query] or whose barcode
+  /// starts with it. Arabic spellings are matched loosely (أ/ا/إ, ة/ه, ى/ي,
+  /// harakat ignored). Archived products only when [includeArchived] (or
+  /// [onlyArchived]).
   Future<List<ProductView>> searchProducts(String query,
       {int limit = 100, bool includeArchived = false, bool onlyArchived = false}) async {
     final q = query.trim();
@@ -246,19 +250,29 @@ class CatalogService {
         : includeArchived
             ? const Constant(true)
             : p.archived.equals(false);
-    final byName = db.select(db.products)
-      ..where((p) =>
-          (p.nameAr.like('%$q%') | p.nameFr.like('%$q%') | p.reference.like('%$q%')) &
-          visible(p))
-      ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
-      ..limit(limit);
-    ids.addAll((await byName.get()).map((p) => p.id));
+    final visibleSql = onlyArchived
+        ? 'archived = 1'
+        : includeArchived
+            ? '1'
+            : 'archived = 0';
+    final pattern = likeContains(foldText(q, lowerCase: false));
+    final byName = await db.customSelect(
+      'SELECT id FROM products WHERE ($visibleSql) AND ('
+      "${foldSql('name_ar')} LIKE ?1 ESCAPE '\\' OR "
+      "${foldSql('name_fr')} LIKE ?1 ESCAPE '\\' OR "
+      "${foldSql('reference')} LIKE ?1 ESCAPE '\\') "
+      'ORDER BY name_ar LIMIT ?2',
+      variables: [Variable.withString(pattern), Variable.withInt(limit)],
+      readsFrom: {db.products},
+    ).get();
+    ids.addAll(byName.map((r) => r.read<String>('id')));
     final code = normalizeBarcode(q);
     if (code.isNotEmpty) {
       final codes = await (db.select(db.productBarcodes).join([
         innerJoin(db.products, db.products.id.equalsExp(db.productBarcodes.productId)),
       ])
-            ..where(db.productBarcodes.code.like('$code%') & visible(db.products))
+            ..where(db.productBarcodes.code.like(likePrefix(code), escapeChar: '\\') &
+                visible(db.products))
             ..limit(limit))
           .get();
       ids.addAll(codes.map((r) => r.readTable(db.productBarcodes).productId));
@@ -328,10 +342,10 @@ class CatalogService {
   /// Products (not archived) with the same Arabic or French name, case and
   /// spaces ignored: shown before saving so a product is not added twice.
   Future<List<Product>> sameName(String name, {String? exceptId}) async {
-    final n = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final n = foldText(name);
     if (n.isEmpty) return const [];
     final all = await (db.select(db.products)..where((p) => p.archived.equals(false))).get();
-    String norm(String? x) => (x ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    String norm(String? x) => foldText(x ?? '');
     return [
       for (final p in all)
         if (p.id != exceptId && (norm(p.nameAr) == n || norm(p.nameFr) == n)) p
@@ -425,6 +439,18 @@ class CatalogService {
           email: Value(email),
         ));
     return id;
+  }
+
+  /// An existing supplier with the same name (Arabic spellings and case
+  /// ignored) or the same phone / WhatsApp number.
+  Future<Supplier?> findDuplicateSupplier(String name, {String? phone}) async {
+    String digits(String? s) => normalizeDigits(s ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    final n = foldText(name), p = digits(phone);
+    for (final s in await db.select(db.suppliers).get()) {
+      if (n.isNotEmpty && foldText(s.name) == n) return s;
+      if (p.length >= 6 && (digits(s.phone) == p || digits(s.whatsapp) == p)) return s;
+    }
+    return null;
   }
 
   Future<List<Supplier>> suppliers() =>

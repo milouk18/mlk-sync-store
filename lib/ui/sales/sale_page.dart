@@ -12,6 +12,7 @@ import '../../services/catalog_service.dart';
 import '../../services/sale_service.dart';
 import '../../sync/sync_client.dart';
 import '../common.dart';
+import '../customers/customers_page.dart';
 import '../products/product_edit_page.dart';
 import '../scan/barcode_scan_page.dart';
 import '../services_scope.dart';
@@ -127,7 +128,7 @@ class _SalePageState extends State<SalePage> {
     final t = context.t;
     final l = lines[i];
     final qty = TextEditingController(text: '${l.qty}');
-    final price = TextEditingController(text: (linePrice(l) / 100).toStringAsFixed(0));
+    final price = TextEditingController(text: dzdInput(linePrice(l)));
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
@@ -338,30 +339,14 @@ class _SalePageState extends State<SalePage> {
     if (await client.store.isSynced(saleId) && mounted) context.toast(context.t['saleSavedSynced']);
   }
 
+  /// Same dialog as the customers page: name and phone, and a warning
+  /// when a customer with that name or phone already exists (no duplicate
+  /// accounts splitting one person's debt).
   Future<void> _newCustomer() async {
-    final t = context.t;
-    final c = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(t['newCustomer']),
-        content: TextField(
-            controller: c,
-            autofocus: true,
-            decoration: InputDecoration(labelText: t['customer'])),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
-          FilledButton(
-              onPressed: () => Navigator.pop(d, true), child: Text(t['save'])),
-        ],
-      ),
-    );
-    if (ok != true || c.text.trim().isEmpty || !mounted) return;
-    final id =
-        await ServicesScope.of(context).sales.addCustomer(name: c.text.trim());
+    final id = await showAddCustomerDialog(context);
+    if (id == null || !mounted) return;
     await _loadCustomers();
-    setState(() => customerId = id);
+    if (mounted) setState(() => customerId = id);
   }
 
   @override

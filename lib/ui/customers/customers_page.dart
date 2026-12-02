@@ -236,7 +236,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
                 key: const Key('payAll'),
-                onPressed: () => amount.text = (balance / 100).toStringAsFixed(balance % 100 == 0 ? 0 : 2),
+                onPressed: () => amount.text = dzdInput(balance),
                 child: Text(t['payAll'])),
           ),
         ]),

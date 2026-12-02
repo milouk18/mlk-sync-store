@@ -31,6 +31,13 @@ grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missin
 # signing certificate and the exe name stay, so old versions update.
 sed -i 's/android:label="[^"]*"/android:label="MLK PRO"/' "$M"
 grep -q 'android:label="MLK PRO"' "$M" || { echo "app label not set in $M"; exit 1; }
+# MLK PRO icon (assets/brand/icon, drawn from assets/brand/mlk_pro_icon.svg).
+for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+  cp assets/brand/icon/ic_launcher-$d.png android/app/src/main/res/mipmap-$d/ic_launcher.png
+done
+if [ -d windows/runner/resources ]; then
+  cp assets/brand/icon/app_icon.ico windows/runner/resources/app_icon.ico
+fi
 if [ -f windows/runner/main.cpp ]; then
   sed -i 's/window.Create(L"mlk_sync_store"/window.Create(L"MLK PRO"/' windows/runner/main.cpp
 fi

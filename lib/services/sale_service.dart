@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/modules.dart';
 import '../domain/payment.dart';
 import '../domain/permissions.dart';
 import '../domain/pricing.dart';
@@ -126,7 +127,8 @@ class ReturnableLine {
 }
 
 class SaleService {
-  SaleService(this.db, {this.onSaleInTransaction, this.onReturnInTransaction, this.onCommitted})
+  SaleService(this.db,
+      {this.onSaleInTransaction, this.onReturnInTransaction, this.onCommitted, this.moduleActive})
       : catalog = CatalogService(db);
   final AppDatabase db;
   final CatalogService catalog;
@@ -140,6 +142,10 @@ class SaleService {
 
   /// After a return is saved (a linked phone syncs right away).
   final void Function()? onCommitted;
+
+  /// Optional modules: a credit sale needs « البيع بالدين » turned on
+  /// (null in tests: every module on).
+  final bool Function(MlkModule)? moduleActive;
 
   /// Next invoice number of this device: `<block>-<sequence>`, the block
   /// being 000 on the computer and the one the computer gave each phone, so
@@ -310,7 +316,12 @@ class SaleService {
     validatePayment(payment, total);
     final access = db.access;
     access.require(Perm.sell);
-    if (payment.debtCentimes > 0) access.require(Perm.debtSale);
+    if (payment.debtCentimes > 0) {
+      access.require(Perm.debtSale);
+      if (moduleActive != null && !moduleActive!(MlkModule.creditSales)) {
+        throw const ModuleDisabledException(MlkModule.creditSales);
+      }
+    }
     if (allowBelowCost) access.require(Perm.sellBelowCost);
     final when = at ?? DateTime.now();
     final today = _dayOf(when);

@@ -106,8 +106,16 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const MlkLogo(size: 64),
               const SizedBox(height: Gap.m),
-              Text(t.appTitle, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-              Text(t['appSlogan'], key: const Key('appSlogan')),
+              // Name and slogan on one line (the sign-in screen must keep its
+              // height on 1366×768 with the number pad open).
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: t.appTitle, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                  TextSpan(text: '  ${t['appSlogan']}', style: TextStyle(fontSize: 14, color: Brand.muted)),
+                ]),
+                key: const Key('appSlogan'),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: Gap.xl),
               Text(t['loginWho'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(height: Gap.m),

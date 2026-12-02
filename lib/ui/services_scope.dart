@@ -7,6 +7,7 @@ import '../services/backup_service.dart';
 import '../services/catalog_service.dart';
 import '../services/customer_service.dart';
 import '../services/inventory_service.dart';
+import '../services/modules_service.dart';
 import '../services/purchase_service.dart';
 import '../services/sale_service.dart';
 import '../sync/sync_client.dart';
@@ -27,7 +28,8 @@ class Services {
     sales = SaleService(db,
         onSaleInTransaction: sync.enqueueIfLinked,
         onReturnInTransaction: sync.enqueueReturnIfLinked,
-        onCommitted: client?.kick);
+        onCommitted: client?.kick,
+        moduleActive: (m) => modules.isActive(m));
     inventory = InventoryService(db,
         onStockOp: sync.enqueueStockOpIfLinked, onCommitted: client?.kick);
     customers = CustomerService(db,
@@ -44,6 +46,9 @@ class Services {
 
   /// Cashier layout, shortcuts, home tiles, receipt paper of this device.
   late final UiPrefs ui = UiPrefs(db);
+
+  /// Optional modules (« الوحدات الإضافية ») of this company.
+  late final ModulesService modules = ModulesService(db);
   late final CatalogService catalog;
   final PurchaseService purchases;
   late final SaleService sales;

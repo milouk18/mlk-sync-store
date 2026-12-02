@@ -17,6 +17,7 @@ import 'devices_test_page.dart';
 import 'layout_settings_page.dart';
 import 'users_page.dart';
 import 'shortcuts_page.dart';
+import '../modules/modules_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 
@@ -318,6 +319,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 ('openShortcuts', Icons.keyboard_outlined, t['kbShortcuts'], const ShortcutsPage()),
                 ('openPosLayout', Icons.grid_view, t['posSettings'], const PosLayoutPage()),
                 ('openHomeLayout', Icons.apps, t['homeSettings'], const HomeLayoutPage()),
+                ('openModules', Icons.extension_outlined, t['navModules'],
+                    Scaffold(appBar: AppBar(title: Text(t['navModules'])), body: const ModulesPage())),
               ])
                 ListTile(
                   key: Key(key),

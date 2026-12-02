@@ -336,3 +336,16 @@ const Map<BusinessActivity, Set<MlkModule>> activityPresets = {
   BusinessActivity.general: {MlkModule.creditSales},
   BusinessActivity.custom: {},
 };
+
+/// Modules on when the owner never chose: everything already built, so a
+/// shop updating from an older version keeps every screen it had.
+Set<MlkModule> get defaultEnabledModules =>
+    {for (final m in MlkModule.values) if (moduleSpecs[m]!.available) m};
+
+/// A service was asked for something that belongs to a module turned off.
+class ModuleDisabledException implements Exception {
+  const ModuleDisabledException(this.module);
+  final MlkModule module;
+  @override
+  String toString() => 'ModuleDisabledException: ${module.name}';
+}

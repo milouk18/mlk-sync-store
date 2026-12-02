@@ -372,4 +372,45 @@ void main() {
       await shot(tester, name);
     }
   });
+
+  testWidgets('MLK PRO: menus, modules, wizard (three languages, dark)', (tester) async {
+    for (final (lang, dark, prefix) in [
+      ('ar', false, '28'),
+      ('fr', false, '31'),
+      ('en', true, '34'),
+    ]) {
+      tester.view.physicalSize = const Size(1366, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late Services s;
+      await tester.runAsync(() async {
+        s = await seed();
+        await seedPro(s);
+      });
+      await tester.pumpWidget(MlkSyncStoreApp(
+          key: UniqueKey(),
+          services: s,
+          fontFamily: font,
+          locale: LocaleController(initial: Locale(lang)),
+          appearance: AppearanceController(
+              initial: Appearance(mode: dark ? ThemeMode.dark : ThemeMode.light))));
+      await settle(tester);
+      // Products from the side bar (the cashier screen has no menus).
+      await tester.tap(find.text(const {'ar': 'المنتجات', 'fr': 'Produits', 'en': 'Products'}[lang]!).first);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-sales')));
+      await settle(tester);
+      await shot(tester, '$prefix-$lang-desktop-menu');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-modules')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('mi-modules')));
+      await settle(tester);
+      await shot(tester, '${int.parse(prefix) + 1}-$lang-modules');
+      await tester.tap(find.byKey(const Key('openWizard')));
+      await settle(tester);
+      await shot(tester, '${int.parse(prefix) + 2}-$lang-activity-wizard');
+    }
+  });
 }

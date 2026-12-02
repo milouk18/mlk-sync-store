@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../data/database.dart';
 import '../../domain/barcode.dart';
+import '../../domain/modules.dart';
 import '../../domain/money.dart';
 import '../../domain/payment.dart';
 import '../../domain/permissions.dart';
@@ -235,7 +236,18 @@ class _SalePageState extends State<SalePage> {
 
   /// Every button and every shortcut goes through this, so a shortcut can
   /// never do what its button may not (and the services check again).
-  bool _allowed(PosAction a) => _permOf(a).every(ServicesScope.of(context).db.access.can);
+  bool _allowed(PosAction a) {
+    final services = ServicesScope.of(context);
+    // Optional modules turned off by the owner hide their buttons; the
+    // services refuse the same operations.
+    final module = switch (a) {
+      PosAction.customerDisplay => MlkModule.customerDisplay,
+      PosAction.debtSale => MlkModule.creditSales,
+      _ => null,
+    };
+    if (module != null && !services.modules.isActive(module)) return false;
+    return _permOf(a).every(services.db.access.can);
+  }
 
   static List<Perm> _permOf(PosAction a) => switch (a) {
         PosAction.editPrice => const [Perm.sell, Perm.editPrices],

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112">
+  <!-- MLK PRO app icon: storefront mark (same drawing as MlkLogo in lib/ui/shell.dart) -->
+  <rect x="0" y="0" width="112" height="112" rx="26" fill="#0B6E4F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M30 44 L36 32 L76 32 L82 44"/>
+    <path d="M30 44 q6.5 8 13 0 q6.5 8 13 0 q6.5 8 13 0 q6.5 8 13 0"/>
+    <path d="M35 52 L35 78 L77 78 L77 52"/>
+  </g>
+  <rect x="49" y="60" width="14" height="18" rx="2" fill="#E8A33D"/>
+  <text x="56" y="100" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF" letter-spacing="1">PRO</text>
+</svg>

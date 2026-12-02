@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'auth_strings.dart';
 import 'en_strings.dart';
 import 'inventory_strings.dart';
+import 'mlkpro_strings.dart';
 import 'pro_strings.dart';
 import 'settings_strings.dart';
 import 'smart_strings.dart';
@@ -211,14 +212,20 @@ class AppLocalizations {
       inventoryStrings[lang]?[key] ??
       smartStrings[lang]?[key] ??
       proStrings[lang]?[key] ??
-      settingsStrings[lang]?[key];
+      settingsStrings[lang]?[key] ??
+      mlkProStrings[lang]?[key];
 
   /// The text in this language; English falls back to French (never to
   /// Arabic in a left-to-right screen), the others to Arabic.
   String _t(String key) {
     final lang = locale.languageCode;
     if (lang == 'en') {
-      return authStrings['en']![key] ?? uiStrings['en']![key] ?? enStrings[key] ?? _in('fr', key) ?? key;
+      return authStrings['en']![key] ??
+          uiStrings['en']![key] ??
+          enStrings[key] ??
+          mlkProStrings['en']![key] ??
+          _in('fr', key) ??
+          key;
     }
     return _in(lang, key) ?? _in('ar', key) ?? key;
   }

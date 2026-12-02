@@ -45,6 +45,8 @@ Future<void> main(List<String> args) async {
   final services = Services(db, hub: hub, client: client);
   // Shortcuts, cashier layout, home tiles, receipt paper of this device.
   await services.ui.ensureLoaded();
+  // Optional modules chosen by the owner (all built ones when never chosen).
+  await services.modules.load();
   // Accounts: when the owner created some, the app asks who is working.
   await services.auth.load();
   // One automatic backup a day (the last ones are kept), a minute after

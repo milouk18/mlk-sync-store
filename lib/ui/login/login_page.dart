@@ -107,6 +107,7 @@ class _LoginPageState extends State<LoginPage> {
               const MlkLogo(size: 64),
               const SizedBox(height: Gap.m),
               Text(t.appTitle, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+              Text(t['appSlogan'], key: const Key('appSlogan')),
               const SizedBox(height: Gap.xl),
               Text(t['loginWho'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(height: Gap.m),

@@ -102,7 +102,7 @@ class _MlkSyncStoreAppState extends State<MlkSyncStoreApp> {
         return ServicesScope(
         services: services,
         child: MaterialApp(
-        title: 'MLK Sync Store',
+        title: 'MLK PRO',
         debugShowCheckedModeBanner: false,
         locale: current,
         supportedLocales: AppLocalizations.supportedLocales,

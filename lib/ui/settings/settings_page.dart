@@ -117,7 +117,7 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await SharePlus.instance.share(ShareParams(
           files: [XFile(b.file.path, mimeType: 'application/octet-stream')],
-          subject: 'MLK Sync Store — ${b.name}'));
+          subject: 'MLK PRO — ${b.name}'));
     } catch (e) {
       _snack('${AppLocalizations.of(context)['shareFailed']}: $e');
     }
@@ -131,7 +131,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _restoreFromFile() async {
     final file = await openFile(
       acceptedTypeGroups: Platform.isWindows
-          ? const [XTypeGroup(label: 'MLK Sync Store', extensions: [BackupService.extension])]
+          ? const [XTypeGroup(label: 'MLK PRO', extensions: [BackupService.extension])]
           : const [],
     );
     if (file == null) return;

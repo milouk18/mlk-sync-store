@@ -46,7 +46,7 @@ class _DevicesTestPageState extends State<DevicesTestPage> {
     final ps = await printService();
     if (!mounted) return;
     final bytes = await ps.invoicePdf(
-      shopName: shop.isEmpty ? 'MLK Sync Store' : shop,
+      shopName: shop.isEmpty ? 'MLK PRO' : shop,
       number: 'TEST',
       at: DateTime.now(),
       source: t['devicesTest'],

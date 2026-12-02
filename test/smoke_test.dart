@@ -4,6 +4,6 @@ import 'package:mlk_sync_store/main.dart';
 void main() {
   testWidgets('app starts and shows its name', (tester) async {
     await tester.pumpWidget(const MlkSyncStoreApp());
-    expect(find.text('MLK Sync Store'), findsOneWidget);
+    expect(find.text('MLK PRO'), findsOneWidget);
   });
 }

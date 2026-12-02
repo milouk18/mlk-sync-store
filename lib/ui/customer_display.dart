@@ -139,7 +139,7 @@ class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
   @override
   void initState() {
     super.initState();
-    setWindowTitle('MLK — Customer');
+    setWindowTitle('MLK Display');
     poll = Timer.periodic(const Duration(milliseconds: 300), (_) => _read());
     slide = Timer.periodic(const Duration(seconds: 6), (_) {
       if (state.lines.isEmpty && state.promos.isNotEmpty) setState(() => promo = (promo + 1) % state.promos.length);
@@ -187,7 +187,7 @@ class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
               body: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(state.shop.isEmpty ? 'MLK Sync Store' : state.shop,
+                  Text(state.shop.isEmpty ? 'MLK PRO' : state.shop,
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 16),

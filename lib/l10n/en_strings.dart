@@ -1,7 +1,8 @@
 /// English texts (every key of the Arabic/French files).
 const enStrings = <String, String>{
   // app_localizations
-  'appTitle': 'MLK Sync Store',
+  'appTitle': 'MLK PRO',
+  'appSlogan': 'Smart Business Management',
   'navSale': 'Sale',
   'navProducts': 'Products',
   'navPurchases': 'Purchases',
@@ -275,7 +276,7 @@ const enStrings = <String, String>{
   'backupPasswordHint': 'Leave empty if you might forget it',
   'backupPasswordWarn': 'Without the password, nobody can ever open this backup.',
   'backupNoPasswordNote':
-      'Without a password: the file is encrypted and protected against damage, but any copy of MLK Sync Store can open it.',
+      'Without a password: the file is encrypted and protected against damage, but any copy of MLK PRO can open it.',
   'backupSaved': 'Backup saved',
   'backupWorking': 'Working… do not close the software',
   'restoreTitle': 'Restore a backup',
@@ -284,7 +285,7 @@ const enStrings = <String, String>{
   'backupMadeOn': 'Backup date',
   'password': 'Password',
   'restoreDone': 'Restore completed',
-  'err_notABackup': 'This file is not an MLK Sync Store backup',
+  'err_notABackup': 'This file is not an MLK PRO backup',
   'err_wrongPassword': 'Wrong password, or damaged file',
   'err_tooNew': 'Backup from a newer version: update the software first',
   'err_linkedPhone': 'This phone is linked to the shop computer: restore on the computer',
@@ -438,7 +439,7 @@ const enStrings = <String, String>{
   'p_codeExpired': 'The pairing code expired. Scan the new code shown on the computer.',
   'p_tooManyAttempts': 'Too many wrong tries. A new code is shown on the computer.',
   'p_protocolMismatch': 'Different versions on the phone and the computer. Update both.',
-  'p_invalidQr': 'Not an MLK Sync Store code, or the address is invalid (e.g. 192.168.1.5:47321).',
+  'p_invalidQr': 'Not an MLK PRO code, or the address is invalid (e.g. 192.168.1.5:47321).',
   'p_saleRejected': 'The computer refused an operation',
   'p_serverError': 'Error on the computer. Try again; if it repeats, restart the software on the computer.',
   'r_unknown_product': 'it contains a product missing on the computer. Add it on the computer, then sync.',

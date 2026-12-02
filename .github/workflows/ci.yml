@@ -98,8 +98,8 @@ jobs:
       # Small release APK for 64-bit phones (~20 MB instead of ~150 MB).
       - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
       - run: |
-          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MLK-Sync-Store-test.apk
-          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MLK-Sync-Store-test-32bit.apk
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MLK-PRO-Android-64bit.apk
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MLK-PRO-Android-32bit.apk
           ls -la *.apk
           sha256sum *.apk
       # Google Play bundle (same key: Play App Signing takes it as upload key).
@@ -107,14 +107,14 @@ jobs:
         if: contains(github.event.head_commit.message, '[aab]')
         run: |
           flutter build appbundle --release
-          mv build/app/outputs/bundle/release/app-release.aab MLK-Sync-Store.aab
-          ls -la MLK-Sync-Store.aab
+          mv build/app/outputs/bundle/release/app-release.aab MLK-PRO-Android.aab
+          ls -la MLK-PRO-Android.aab
       - name: Verify certificate, id, version, camera permission, new code
         id: verify
         run: |
           set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=MLK-Sync-Store-test.apk
+          APK=MLK-PRO-Android-64bit.apk
           CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
           echo "certificate SHA-256: $CERT"
           BADGE=$("$BT/aapt2" dump badging "$APK")
@@ -169,7 +169,7 @@ jobs:
           $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\mlk_sync_store.iss
           Get-ChildItem installer\Output
-          Move-Item installer\Output\MLK-Sync-Store-Setup.exe mlk-sync-store-setup.exe
+          Move-Item installer\Output\MLK-PRO-Setup.exe mlk-sync-store-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: mlk-sync-store-windows
@@ -179,8 +179,8 @@ jobs:
           retention-days: 7
 
   # Direct download links for testing (fixed URLs, no GitHub login needed):
-  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-test.apk
-  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-Sync-Store-Windows.zip
+  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-PRO-Android-64bit.apk
+  # https://github.com/milouk18/mlk-sync-store/releases/download/test/MLK-PRO-Windows.zip
   # Publishing. A commit marked [release:<tag>] publishes a new test
   # release under that tag (feat/pro-v1-complete: APK only when signed with
   # the original certificate from the secret, plus Windows). [release] on
@@ -218,25 +218,25 @@ jobs:
           echo "نسخة للتجربة (commit ${GITHUB_SHA::7})." > body.md
           if [ "${{ needs.android.outputs.release_signed }}" = "true" ]; then
             mv out/mlk-sync-store-apk/*.apk pub/
-            if [ -f out/mlk-sync-store-apk/MLK-Sync-Store.aab ]; then
-              mv out/mlk-sync-store-apk/MLK-Sync-Store.aab pub/
-              echo "- Google Play: MLK-Sync-Store.aab (حزمة النشر على المتجر، نفس شهادة التوقيع)" >> body.md
+            if [ -f out/mlk-sync-store-apk/MLK-PRO-Android.aab ]; then
+              mv out/mlk-sync-store-apk/MLK-PRO-Android.aab pub/
+              echo "- Google Play: MLK-PRO-Android.aab (حزمة النشر على المتجر، نفس شهادة التوقيع)" >> body.md
             fi
             {
-              echo "- هاتف أندرويد 64-بت (Samsung M36): MLK-Sync-Store-test.apk — تحديث فوق النسخة الحالية (نفس الشهادة الأصلية، versionCode أعلى) مع بقاء البيانات."
-              echo "- هاتف 32-بت قديم: MLK-Sync-Store-test-32bit.apk"
+              echo "- هاتف أندرويد 64-بت (Samsung M36): MLK-PRO-Android-64bit.apk — تحديث فوق النسخة الحالية (نفس الشهادة الأصلية، versionCode أعلى) مع بقاء البيانات."
+              echo "- هاتف 32-بت قديم: MLK-PRO-Android-32bit.apk"
             } >> body.md
           else
             echo "APK not signed with the original certificate: not published"
             echo "- أندرويد: لم يُنشر APK لأن مفتاح التوقيع الأصلي (السر ANDROID_KEYSTORE_B64) غير متاح لهذا الفرع." >> body.md
           fi
           if [ -f out/mlk-sync-store-windows/mlk-sync-store-windows.zip ]; then
-            mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip pub/MLK-Sync-Store-Windows.zip
-            echo "- حاسوب Windows 10/11 (نسخة محمولة): MLK-Sync-Store-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)" >> body.md
+            mv out/mlk-sync-store-windows/mlk-sync-store-windows.zip pub/MLK-PRO-Windows.zip
+            echo "- حاسوب Windows 10/11 (نسخة محمولة): MLK-PRO-Windows.zip (فك الضغط ثم شغّل mlk_sync_store.exe)" >> body.md
           fi
           if [ -f out/mlk-sync-store-windows/mlk-sync-store-setup.exe ]; then
-            mv out/mlk-sync-store-windows/mlk-sync-store-setup.exe pub/MLK-Sync-Store-Setup.exe
-            echo "- حاسوب Windows 10/11 (تثبيت): MLK-Sync-Store-Setup.exe — يثبت فوق النسخة القديمة دون حذف البيانات" >> body.md
+            mv out/mlk-sync-store-windows/mlk-sync-store-setup.exe pub/MLK-PRO-Setup.exe
+            echo "- حاسوب Windows 10/11 (تثبيت): MLK-PRO-Setup.exe — يثبت فوق النسخة القديمة دون حذف البيانات" >> body.md
           fi
           ls -la pub
           sha256sum pub/* || true
@@ -245,7 +245,7 @@ jobs:
         with:
           tag_name: ${{ steps.pick.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: MLK Sync Store — ${{ steps.pick.outputs.tag }}
+          name: MLK PRO — ${{ steps.pick.outputs.tag }}
           prerelease: true
           body_path: body.md
           files: pub/*

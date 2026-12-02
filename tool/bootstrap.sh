@@ -26,6 +26,18 @@ for perm in INTERNET CAMERA ACCESS_NETWORK_STATE ACCESS_WIFI_STATE; do
 done
 grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET permission missing in $M"; exit 1; }
 
+# Commercial name shown under the icon / in the window title: MLK PRO.
+# Only the visible name changes: applicationId com.mlk.syncstore, the
+# signing certificate and the exe name stay, so old versions update.
+sed -i 's/android:label="[^"]*"/android:label="MLK PRO"/' "$M"
+grep -q 'android:label="MLK PRO"' "$M" || { echo "app label not set in $M"; exit 1; }
+if [ -f windows/runner/main.cpp ]; then
+  sed -i 's/window.Create(L"mlk_sync_store"/window.Create(L"MLK PRO"/' windows/runner/main.cpp
+fi
+if [ -f windows/runner/Runner.rc ]; then
+  sed -i 's/VALUE "ProductName", "mlk_sync_store"/VALUE "ProductName", "MLK PRO"/; s/VALUE "FileDescription", "mlk_sync_store"/VALUE "FileDescription", "MLK PRO"/' windows/runner/Runner.rc
+fi
+
 # Android lint: the release-time check (lintVital) of the THIRD-PARTY
 # plugin module image_picker_android crashes inside the lint tool itself
 # (NoSuchMethodError in JavaDocParser: the lint bundled with this Android

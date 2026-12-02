@@ -24,7 +24,8 @@ class AppLocalizations {
 
   static const _strings = <String, Map<String, String>>{
     'ar': {
-      'appTitle': 'MLK Sync Store',
+      'appTitle': 'MLK PRO',
+      'appSlogan': 'التسيير التجاري الذكي',
       'navSale': 'البيع',
       'navProducts': 'المنتجات',
       'navPurchases': 'الشراء',
@@ -112,7 +113,8 @@ class AppLocalizations {
       'addPrice': '+ سعر مورد',
     },
     'fr': {
-      'appTitle': 'MLK Sync Store',
+      'appTitle': 'MLK PRO',
+      'appSlogan': 'Gestion commerciale intelligente',
       'navSale': 'Vente',
       'navProducts': 'Produits',
       'navPurchases': 'Achats',

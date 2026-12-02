@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 112" width="470" height="112">
+  <!-- MLK PRO — original mark: storefront under an awning, same drawing as MlkLogo in lib/ui/shell.dart -->
+  <rect x="0" y="0" width="112" height="112" rx="28" fill="#0B6E4F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M30 44 L36 32 L76 32 L82 44"/>
+    <path d="M30 44 q6.5 8 13 0 q6.5 8 13 0 q6.5 8 13 0 q6.5 8 13 0"/>
+    <path d="M35 52 L35 78 L77 78 L77 52"/>
+  </g>
+  <rect x="49" y="60" width="14" height="18" rx="2" fill="#E8A33D"/>
+  <text x="132" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="46" font-weight="800" fill="#0F172A">MLK <tspan fill="#0B6E4F">PRO</tspan></text>
+  <text x="134" y="92" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="600" fill="#475569" letter-spacing="1">SMART BUSINESS MANAGEMENT</text>
+</svg>

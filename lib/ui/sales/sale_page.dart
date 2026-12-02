@@ -889,9 +889,7 @@ class _SalePageState extends State<SalePage> {
 
   Widget _searchRow() {
     final tx = context.t;
-    return Row(children: [
-      Expanded(
-        child: CallbackShortcuts(
+    final field = CallbackShortcuts(
           // Some USB scanners end the code with Tab instead of Enter.
           bindings: {
             const SingleActivator(LogicalKeyboardKey.tab): () {
@@ -923,16 +921,24 @@ class _SalePageState extends State<SalePage> {
             ),
             onSubmitted: _onScan,
           ),
-        ),
-      ),
-      const SizedBox(width: Gap.s),
-      SegmentedButton<PriceTier>(
-        showSelectedIcon: false,
-        segments: [for (final tr in PriceTier.values) ButtonSegment(value: tr, label: Text(tierLabel(tx, tr)))],
-        selected: {t.tier},
-        onSelectionChanged: (s) => setState(() => t.tier = s.first),
-      ),
-    ]);
+        );
+    final tiers = SegmentedButton<PriceTier>(
+      showSelectedIcon: false,
+      segments: [for (final tr in PriceTier.values) ButtonSegment(value: tr, label: Text(tierLabel(tx, tr)))],
+      selected: {t.tier},
+      onSelectionChanged: (s) => setState(() => t.tier = s.first),
+    );
+    return LayoutBuilder(builder: (context, c) {
+      // Narrow: the price tiers go under the search field.
+      if (c.maxWidth < 640) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          field,
+          const SizedBox(height: Gap.s),
+          tiers,
+        ]);
+      }
+      return Row(children: [Expanded(child: field), const SizedBox(width: Gap.s), tiers]);
+    });
   }
 
   Widget _productsPanel(PosLayout layout) {
@@ -1068,8 +1074,9 @@ class _SalePageState extends State<SalePage> {
     return Material(
       color: selected ? Brand.primary.withValues(alpha: 0.12) : (below ? Brand.danger.withValues(alpha: 0.06) : Colors.transparent),
       child: InkWell(
+        // No double tap here: it would delay every tap on the row's
+        // buttons while waiting for a second one.
         onTap: () => setState(() => t.selected = i),
-        onDoubleTap: () => _editLine(focusPrice: false, index: i),
         onLongPress: () => _editLine(focusPrice: false, index: i),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1094,17 +1101,23 @@ class _SalePageState extends State<SalePage> {
             ),
             Expanded(
               flex: 3,
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _miniButton(Icons.remove, '−', () {
-                  t.selected = i;
-                  _changeQty(-1);
-                }),
-                Text('${l.qty}', style: numStyle.copyWith(fontSize: 16)),
-                _miniButton(Icons.add, '+', () {
-                  t.selected = i;
-                  _changeQty(1);
-                }),
-              ]),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _tinyButton(Icons.remove, '−', () {
+                    t.selected = i;
+                    _changeQty(-1);
+                  }),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('${l.qty}', style: numStyle.copyWith(fontSize: 16)),
+                  ),
+                  _tinyButton(Icons.add, '+', () {
+                    t.selected = i;
+                    _changeQty(1);
+                  }),
+                ]),
+              ),
             ),
             Expanded(flex: 3, child: Text(context.dzd(t.basePrice(l)), style: numStyle, textAlign: TextAlign.end)),
             Expanded(
@@ -1167,6 +1180,20 @@ class _SalePageState extends State<SalePage> {
       ),
     );
   }
+
+  Widget _tinyButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 16,
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Brand.border)),
+            child: Icon(icon, size: 16),
+          ),
+        ),
+      );
 
   Widget _miniButton(IconData icon, String tip, VoidCallback onTap) => IconButton(
         tooltip: tip,

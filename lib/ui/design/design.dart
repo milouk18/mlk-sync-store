@@ -127,11 +127,17 @@ class ActionTile extends StatelessWidget {
               child: Stack(children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  // Large text settings or long names: the content shrinks
+                  // to fit the square instead of overflowing it.
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: ext - 12,
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(icon, size: iconSize, color: tone == ActionTone.neutral ? Brand.primary : fg),
                     const SizedBox(height: 6),
-                    Flexible(
-                      child: Text(label,
+                    Text(label,
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -140,7 +146,6 @@ class ActionTile extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                               fontSize: ext < 100 ? 12 : 13.5,
                               height: 1.15)),
-                    ),
                     if (shortcut != null && shortcut!.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
@@ -152,7 +157,10 @@ class ActionTile extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: const [FontFeature.tabularFigures()])),
                       ),
-                  ]),
+                        ]),
+                      ),
+                    ),
+                  ),
                 ),
                 if (tone.mark != null)
                   PositionedDirectional(

@@ -151,8 +151,17 @@ Future<void> scan(WidgetTester tester, String text) async {
 }
 
 Future<void> shot(WidgetTester tester, String name) async {
-  await expectLater(
-      find.byType(MlkSyncStoreApp), matchesGoldenFile('shots/$name.png'));
+  // Real shadows (tests draw them as black outlines by default), set back
+  // before the test ends (newer Flutter checks it).
+  debugDisableShadows = false;
+  await tester.pump();
+  try {
+    await expectLater(
+        find.byType(MlkSyncStoreApp), matchesGoldenFile('shots/$name.png'));
+  } finally {
+    debugDisableShadows = true;
+    await tester.pump();
+  }
 }
 
 Future<void> open(WidgetTester tester, String homeKey) async {
@@ -164,9 +173,6 @@ Future<void> open(WidgetTester tester, String homeKey) async {
 
 void main() {
   setUpAll(loadFonts);
-  // Real shadows (tests draw them as black outlines by default).
-  setUp(() => debugDisableShadows = false);
-  tearDown(() => debugDisableShadows = true);
 
   for (final (size, name) in [
     (const Size(1366, 768), '01-cashier-1366x768'),

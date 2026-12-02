@@ -147,7 +147,7 @@ class CatalogService {
 
   // ---------------------------------------------------------------- products
 
-  Future<String> saveProduct(ProductInput input) {
+  Future<String> saveProduct(ProductInput input) async {
     db.access.require(Perm.manageProducts);
     return _change<String>((id) => id, () async {
       final id = input.id ?? newId();
@@ -336,7 +336,7 @@ class CatalogService {
   /// sequence, see [internalCode128]) and returns it. The block is this
   /// device's (000 on the computer, given by the computer to each phone),
   /// so two linked devices never make the same code.
-  Future<String> generateBarcode(String productId) {
+  Future<String> generateBarcode(String productId) async {
     db.access.require(Perm.manageProducts);
     return _change<String>((_) => productId, () async {
       var seq = int.tryParse(await db.readSetting('barcode128Seq') ?? '') ?? 0;
@@ -554,7 +554,7 @@ class CatalogService {
 
   // ------------------------------------------------------------------ images
 
-  Future<String> addImage(String productId, String localPath) {
+  Future<String> addImage(String productId, String localPath) async {
     db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       final existing = await _images(productId);
@@ -571,7 +571,7 @@ class CatalogService {
     });
   }
 
-  Future<void> setMainImage(String productId, String imageId) {
+  Future<void> setMainImage(String productId, String imageId) async {
     db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       await (db.update(db.productImages)..where((i) => i.productId.equals(productId)))
@@ -581,7 +581,7 @@ class CatalogService {
     });
   }
 
-  Future<void> reorderImages(String productId, List<String> orderedIds) {
+  Future<void> reorderImages(String productId, List<String> orderedIds) async {
     db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       for (var i = 0; i < orderedIds.length; i++) {
@@ -593,7 +593,7 @@ class CatalogService {
     });
   }
 
-  Future<void> removeImage(String imageId) {
+  Future<void> removeImage(String imageId) async {
     db.access.require(Perm.manageProducts);
     return db.transaction(() async {
       final img = await (db.select(db.productImages)..where((i) => i.id.equals(imageId)))

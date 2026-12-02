@@ -109,7 +109,7 @@ class PurchaseService {
     required String supplierId,
     required List<PurchaseLineInput> lines,
     DateTime? at,
-  }) {
+  }) async {
     db.access.require(Perm.purchases);
     if (lines.isEmpty) {
       throw ArgumentError.value(lines, 'lines', 'must not be empty');

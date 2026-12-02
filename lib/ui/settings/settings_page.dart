@@ -506,7 +506,10 @@ class _SettingsPageState extends State<SettingsPage> {
             Row(children: [
               Icon(icon, color: Brand.primary),
               const SizedBox(width: 10),
-              Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Expanded(
+                child: Text(title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ),
             ]),
             ...children,
           ]),

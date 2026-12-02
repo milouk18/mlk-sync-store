@@ -295,7 +295,7 @@ class SaleService {
     required bool allowBelowCost,
     bool allowExpired = false,
     DateTime? at,
-  }) {
+  }) async {
     if (lines.isEmpty) {
       throw ArgumentError.value(lines, 'lines', 'must not be empty');
     }

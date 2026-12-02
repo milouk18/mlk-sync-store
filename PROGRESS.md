@@ -39,3 +39,4 @@
 
 ### الإصدار التجريبي
 - `mlk-pro-phase2-preview`: يُبنى ويُوقَّع على فرع `feat/barcode-inventory-sync` (الفرع الوحيد الذي يصل إلى مفتاح التوقيع الأصلي)، بتقديمه fast-forward إلى نفس التزام `feat/mlk-pro` دون حذف أي تاريخ. نسخة احتياطية لموضعه السابق: الفرع `backup/feat-barcode-inventory-sync-fdd2fea`.
+- النتيجة: الاختبارات وبناء Windows نجحت، وتوقف توقيع Android لأن نسخة المفتاح الأصلي في ذاكرة Actions انتهت (ISSUES #8). نُشر Windows فقط تحت نفس الوسم من فرع `feat/mlk-pro`؛ يُضاف APK بعد إضافة السر.

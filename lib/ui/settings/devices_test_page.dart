@@ -5,7 +5,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/barcode.dart';
-import '../../services/print_service.dart';
 import '../common.dart';
 import '../customer_display.dart';
 import '../design/design.dart';

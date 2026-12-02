@@ -170,8 +170,10 @@ class _DashboardPageState extends State<DashboardPage> {
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
           Row(children: [
             Expanded(
-              child: Text(t['navDashboard'],
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              child: openedOnTop(context)
+                  ? const SizedBox.shrink()
+                  : Text(t['navDashboard'],
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             ),
             IconButton(
                 key: const Key('exportReport'),

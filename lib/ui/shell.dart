@@ -5,6 +5,7 @@ import 'appearance.dart';
 import 'cash/cash_page.dart';
 import 'customers/customers_page.dart';
 import 'dashboard/dashboard_page.dart';
+import 'home/home_page.dart';
 import 'inventory/inventory_page.dart';
 import 'locale_controller.dart';
 import 'products/product_list_page.dart';
@@ -86,7 +87,7 @@ class AppShell extends StatefulWidget {
 /// Stable key of each place in the app. The highlighted tab and the page
 /// shown are both derived from the same key, never from a list position
 /// (the list changes with the screen width).
-enum Dest { sale, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link, settings }
+enum Dest { sale, home, dashboard, products, inventory, customers, cash, purchases, suppliers, invoices, link, settings }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Dest current = Dest.sale;
@@ -106,6 +107,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _fullScreen?.removeListener(_onFullScreen);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -132,6 +134,50 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           appBar: AppBar(title: Text(AppLocalizations.of(c)['navLinkPhone'])),
           body: const LinkPhonePage())));
 
+  /// Places shown in the current side rail / bottom bar.
+  Set<Dest> _inBar = const {};
+
+  /// A home tile: a place of the bar is selected; the others (phone) open
+  /// on top, with a back arrow.
+  void _openFromHome(Dest d) {
+    if (_inBar.contains(d)) return setState(() => current = d);
+    final t = AppLocalizations.of(context);
+    final services = ServicesScope.of(context);
+    switch (d) {
+      case Dest.dashboard:
+        _openPage(t['navDashboard'], const DashboardPage());
+      case Dest.customers:
+        _openPage(t['navCustomers'], const CustomersPage());
+      case Dest.cash:
+        _openPage(t['navCash'], const CashPage());
+      case Dest.inventory:
+        _openInventory();
+      case Dest.suppliers:
+        _openPage(t.navSuppliers, const SupplierPage());
+      case Dest.link:
+        services.hub != null ? _openPage(t['navLinkHub'], const LinkHubPage()) : _openLink();
+      case Dest.settings:
+        _openPage(t['navSettings'], _settings);
+      default:
+        setState(() => current = d);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final fs = ServicesScope.of(context).ui.fullScreen;
+    if (!identical(fs, _fullScreen)) {
+      _fullScreen?.removeListener(_onFullScreen);
+      _fullScreen = fs..addListener(_onFullScreen);
+    }
+  }
+
+  ValueNotifier<bool>? _fullScreen;
+  void _onFullScreen() {
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -139,6 +185,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final hub = services.hub, client = services.client;
     final all = <(Dest, IconData, String)>[
       (Dest.sale, Icons.point_of_sale, t.navSale),
+      (Dest.home, Icons.apps, t['navHome']),
       (Dest.dashboard, Icons.dashboard_outlined, t['navDashboard']),
       (Dest.products, Icons.inventory_2_outlined, t.navProducts),
       (Dest.inventory, Icons.fact_check_outlined, t['navInventory']),
@@ -175,6 +222,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
         if (!onSale)
           switch (shown) {
+            Dest.home => HomePage(onOpen: _openFromHome),
             Dest.dashboard => const DashboardPage(),
             Dest.customers => const CustomersPage(),
             Dest.cash => const CashPage(),
@@ -202,8 +250,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? all
           : all
               .where((i) =>
-                  !const [Dest.inventory, Dest.dashboard, Dest.customers, Dest.cash, Dest.settings]
-                      .contains(i.$1) &&
+                  !const [
+                    Dest.inventory,
+                    Dest.dashboard,
+                    Dest.customers,
+                    Dest.cash,
+                    Dest.settings,
+                    Dest.suppliers,
+                  ].contains(i.$1) &&
                   (client == null || i.$1 != Dest.link))
               .toList();
       // The current place is not in this layout (the link screen when the
@@ -217,6 +271,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         child: pageFor(current),
       );
       void go(int i) => setState(() => current = items[i].$1);
+      _inBar = {for (final i in items) i.$1};
+      // F11 on the cashier screen: nothing but the cashier.
+      if (services.ui.fullScreen.value && current == Dest.sale) {
+        return Scaffold(body: page);
+      }
       if (wide) {
         return Scaffold(
           body: Row(children: [
@@ -319,6 +378,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     _openPage(t['navCustomers'], const CustomersPage());
                   case Dest.cash:
                     _openPage(t['navCash'], const CashPage());
+                  case Dest.suppliers:
+                    _openPage(t.navSuppliers, const SupplierPage());
                   case Dest.settings:
                     _openPage(t['navSettings'], _settings);
                   default:
@@ -341,6 +402,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: ListTile(
                         leading: const Icon(Icons.account_balance_wallet_outlined),
                         title: Text(t['navCash']))),
+                PopupMenuItem(
+                    key: const Key('menuSuppliers'),
+                    value: Dest.suppliers,
+                    child: ListTile(
+                        leading: const Icon(Icons.local_shipping_outlined), title: Text(t.navSuppliers))),
                 PopupMenuItem(
                     key: const Key('menuSettings'),
                     value: Dest.settings,

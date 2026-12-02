@@ -1,18 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'en_strings.dart';
 import 'inventory_strings.dart';
 import 'pro_strings.dart';
 import 'settings_strings.dart';
 import 'smart_strings.dart';
 import 'sync_strings.dart';
+import 'ui_strings.dart';
 
-/// Arabic (default, RTL) and French (LTR) texts of the app.
+/// Arabic (default, RTL), French and English (LTR) texts of the app.
 class AppLocalizations {
   AppLocalizations(this.locale);
   final Locale locale;
 
-  static const supportedLocales = [Locale('ar'), Locale('fr')];
+  static const supportedLocales = [Locale('ar'), Locale('fr'), Locale('en')];
   static const LocalizationsDelegate<AppLocalizations> delegate =
       _AppLocalizationsDelegate();
 
@@ -198,20 +200,22 @@ class AppLocalizations {
     },
   };
 
-  String _t(String key) =>
-      _strings[locale.languageCode]?[key] ??
-      syncStrings[locale.languageCode]?[key] ??
-      inventoryStrings[locale.languageCode]?[key] ??
-      smartStrings[locale.languageCode]?[key] ??
-      proStrings[locale.languageCode]?[key] ??
-      settingsStrings[locale.languageCode]?[key] ??
-      _strings['ar']![key] ??
-      syncStrings['ar']![key] ??
-      inventoryStrings['ar']![key] ??
-      smartStrings['ar']![key] ??
-      proStrings['ar']![key] ??
-      settingsStrings['ar']![key] ??
-      key;
+  static String? _in(String lang, String key) =>
+      uiStrings[lang]?[key] ??
+      _strings[lang]?[key] ??
+      syncStrings[lang]?[key] ??
+      inventoryStrings[lang]?[key] ??
+      smartStrings[lang]?[key] ??
+      proStrings[lang]?[key] ??
+      settingsStrings[lang]?[key];
+
+  /// The text in this language; English falls back to French (never to
+  /// Arabic in a left-to-right screen), the others to Arabic.
+  String _t(String key) {
+    final lang = locale.languageCode;
+    if (lang == 'en') return uiStrings['en']![key] ?? enStrings[key] ?? _in('fr', key) ?? key;
+    return _in(lang, key) ?? _in('ar', key) ?? key;
+  }
 
   /// Any text by key: `t['bestPrice']`.
   String operator [](String key) => _t(key);
@@ -235,7 +239,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      const ['ar', 'fr'].contains(locale.languageCode);
+      const ['ar', 'fr', 'en'].contains(locale.languageCode);
 
   @override
   Future<AppLocalizations> load(Locale locale) =>

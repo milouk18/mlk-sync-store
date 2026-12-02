@@ -96,6 +96,10 @@ class InvoiceService {
     return null;
   }
 
+  /// Part of the invoice left on the customer's account.
+  Future<int> debtOf(String saleId) async =>
+      (await (db.select(db.sales)..where((s) => s.id.equals(saleId))).getSingleOrNull())?.debtCentimes ?? 0;
+
   Future<List<InvoiceSummary>> recent({int limit = 200}) => _query(limit).get();
 
   Stream<List<InvoiceSummary>> watchRecent({int limit = 200}) => _query(limit).watch();
@@ -108,7 +112,7 @@ class InvoiceService {
     return [
       for (final r in await q.get())
         InvoiceLine(
-          lang == 'fr'
+          lang != 'ar'
               ? (r.readTable(db.products).nameFr ?? r.readTable(db.products).nameAr)
               : r.readTable(db.products).nameAr,
           r.readTable(db.saleLines).qty,

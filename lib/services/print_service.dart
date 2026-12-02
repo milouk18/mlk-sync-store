@@ -132,7 +132,8 @@ class PrintService {
     return doc.save();
   }
 
-  /// A sale invoice (80 mm receipt roll by default, or A4).
+  /// A sale invoice: 80 mm receipt roll by default, or [format] (58 mm
+  /// roll, A5, A4…).
   Future<Uint8List> invoicePdf({
     required String shopName,
     required String number,
@@ -143,27 +144,34 @@ class PrintService {
     int returnedCentimes = 0,
     bool cancelled = false,
     bool a4 = false,
+    PdfPageFormat? format,
+    int? paidCentimes,
+    int changeCentimes = 0,
+    int debtCentimes = 0,
     String lang = 'ar',
   }) async {
     final rtl = lang == 'ar';
-    String t(String ar, String fr) => rtl ? ar : fr;
+    String t(String ar, String fr, [String? en]) => rtl ? ar : (lang == 'en' && en != null ? en : fr);
     String two(int n) => n.toString().padLeft(2, '0');
     final when = '${two(at.day)}/${two(at.month)}/${at.year} ${two(at.hour)}:${two(at.minute)}';
+    final page = format ?? (a4 ? PdfPageFormat.a4 : PdfPageFormat.roll80);
+    // Narrow 58 mm rolls: smaller text so names and prices fit.
+    final fs = page.width < 60 * PdfPageFormat.mm ? 7.5 : (page.width > 120 * PdfPageFormat.mm ? 11.0 : 9.0);
     final doc = pw.Document(theme: _theme, title: 'MLK $number');
     doc.addPage(pw.Page(
-      pageFormat: a4 ? PdfPageFormat.a4 : PdfPageFormat.roll80,
+      pageFormat: page,
       textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
       build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
         if (shopName.isNotEmpty)
           pw.Text(shopName,
               textAlign: pw.TextAlign.center,
               style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
-        pw.Text('${t('فاتورة', 'Facture')} $number', textAlign: pw.TextAlign.center),
+        pw.Text('${t('فاتورة', 'Facture', 'Invoice')} $number', textAlign: pw.TextAlign.center),
         pw.Text(when, textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
-        pw.Text('${t('المصدر', 'Origine')}: $source',
+        pw.Text('${t('المصدر', 'Origine', 'Source')}: $source',
             textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
         if (cancelled)
-          pw.Text(t('ملغاة', 'ANNULÉE'),
+          pw.Text(t('ملغاة', 'ANNULÉE', 'CANCELLED'),
               textAlign: pw.TextAlign.center,
               style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.red)),
         pw.Divider(),
@@ -171,17 +179,32 @@ class PrintService {
           pw.Row(children: [
             pw.Expanded(
                 child: pw.Text('${l.name}  ${l.qty} × ${formatDzd(l.unitPriceCentimes, lang)}',
-                    style: const pw.TextStyle(fontSize: 9))),
-            pw.Text(formatDzd(l.qty * l.unitPriceCentimes, lang), style: const pw.TextStyle(fontSize: 9)),
+                    style: pw.TextStyle(fontSize: fs))),
+            pw.Text(formatDzd(l.qty * l.unitPriceCentimes, lang), style: pw.TextStyle(fontSize: fs)),
           ]),
         pw.Divider(),
         pw.Row(children: [
-          pw.Expanded(child: pw.Text(t('المجموع', 'Total'), style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
+          pw.Expanded(child: pw.Text(t('المجموع', 'Total', 'Total'), style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
           pw.Text(formatDzd(totalCentimes, lang), style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
         ]),
+        if (paidCentimes != null)
+          pw.Row(children: [
+            pw.Expanded(child: pw.Text(t('المدفوع', 'Payé', 'Paid'), style: pw.TextStyle(fontSize: fs))),
+            pw.Text(formatDzd(paidCentimes, lang), style: pw.TextStyle(fontSize: fs)),
+          ]),
+        if (changeCentimes > 0)
+          pw.Row(children: [
+            pw.Expanded(child: pw.Text(t('الباقي للزبون', 'Rendu', 'Change'), style: pw.TextStyle(fontSize: fs))),
+            pw.Text(formatDzd(changeCentimes, lang), style: pw.TextStyle(fontSize: fs)),
+          ]),
+        if (debtCentimes > 0)
+          pw.Row(children: [
+            pw.Expanded(child: pw.Text(t('بالدين', 'À crédit', 'On credit'), style: pw.TextStyle(fontSize: fs))),
+            pw.Text(formatDzd(debtCentimes, lang), style: pw.TextStyle(fontSize: fs)),
+          ]),
         if (returnedCentimes > 0)
           pw.Row(children: [
-            pw.Expanded(child: pw.Text(t('مرتجع', 'Retour'))),
+            pw.Expanded(child: pw.Text(t('مرتجع', 'Retour', 'Return'))),
             pw.Text('− ${formatDzd(returnedCentimes, lang)}'),
           ]),
       ]),

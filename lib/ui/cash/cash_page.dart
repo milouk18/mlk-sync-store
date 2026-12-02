@@ -168,9 +168,11 @@ class _CashPageState extends State<CashPage> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
-                Text(t['cashDrawer'],
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
+                if (!openedOnTop(context)) ...[
+                  Text(t['cashDrawer'],
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                ],
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),

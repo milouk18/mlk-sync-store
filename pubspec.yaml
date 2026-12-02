@@ -1,9 +1,9 @@
 name: mlk_sync_store
 description: MLK Sync Store — برنامج تسيير محلات بالمزامنة
 publish_to: 'none'
-# Android versionCode = ABI × 1000 + build: 64-bit 2004 (> 2003 of
-# test-pro-v1-phase1), so it installs as an update.
-version: 0.4.0+4
+# Android versionCode = ABI × 1000 + build: 64-bit 2005 (> 2004 of
+# test-pro-v1-settings), so it installs as an update.
+version: 0.5.0+5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

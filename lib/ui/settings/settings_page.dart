@@ -11,6 +11,9 @@ import '../../l10n/app_localizations.dart';
 import '../../services/backup_service.dart';
 import '../appearance.dart';
 import '../locale_controller.dart';
+import '../prefs.dart';
+import 'layout_settings_page.dart';
+import 'shortcuts_page.dart';
 import '../services_scope.dart';
 import '../theme.dart';
 
@@ -294,9 +297,38 @@ class _SettingsPageState extends State<SettingsPage> {
                   segments: const [
                     ButtonSegment(value: 'ar', label: Text('العربية')),
                     ButtonSegment(value: 'fr', label: Text('Français')),
+                    ButtonSegment(value: 'en', label: Text('English')),
                   ],
                   selected: {l.languageCode},
                   onSelectionChanged: (s) => widget.locale.value = Locale(s.first),
+                ),
+              ),
+            ]),
+            _section(t['posSettings'], Icons.point_of_sale, [
+              for (final (key, icon, title, page) in [
+                ('openShortcuts', Icons.keyboard_outlined, t['kbShortcuts'], const ShortcutsPage()),
+                ('openPosLayout', Icons.grid_view, t['posSettings'], const PosLayoutPage()),
+                ('openHomeLayout', Icons.apps, t['homeSettings'], const HomeLayoutPage()),
+              ])
+                ListTile(
+                  key: Key(key),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: Brand.primary),
+                  title: Text(title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+                ),
+              _label(t['paper']),
+              ValueListenableBuilder<InvoicePaper>(
+                valueListenable: ServicesScope.of(context).ui.paper,
+                builder: (context, p, _) => SegmentedButton<InvoicePaper>(
+                  key: const Key('paper'),
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final x in InvoicePaper.values) ButtonSegment(value: x, label: Text(t['paper_${x.name}'])),
+                  ],
+                  selected: {p},
+                  onSelectionChanged: (s) => ServicesScope.of(context).ui.paper.update(s.first),
                 ),
               ),
             ]),

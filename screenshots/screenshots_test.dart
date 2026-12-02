@@ -16,6 +16,8 @@ import 'package:mlk_sync_store/services/catalog_service.dart';
 import 'package:mlk_sync_store/services/cash_service.dart';
 import 'package:mlk_sync_store/services/purchase_service.dart';
 import 'package:mlk_sync_store/services/sale_service.dart';
+import 'package:mlk_sync_store/ui/locale_controller.dart';
+import 'package:mlk_sync_store/ui/prefs.dart';
 import 'package:mlk_sync_store/ui/services_scope.dart';
 
 const font = 'IBMPlexSansArabic';
@@ -153,102 +155,119 @@ Future<void> shot(WidgetTester tester, String name) async {
       find.byType(MlkSyncStoreApp), matchesGoldenFile('shots/$name.png'));
 }
 
+Future<void> open(WidgetTester tester, String homeKey) async {
+  await tester.tap(find.text('الرئيسية').first);
+  await settle(tester);
+  await tester.tap(find.byKey(Key(homeKey)));
+  await settle(tester);
+}
+
 void main() {
   setUpAll(loadFonts);
   // Real shadows (tests draw them as black outlines by default).
   setUp(() => debugDisableShadows = false);
   tearDown(() => debugDisableShadows = true);
 
-  testWidgets('sale desktop', (tester) async {
-    await openApp(tester, desktop, 1);
-    await scan(tester, '6130000000011');
-    await scan(tester, '6130000000011');
-    await scan(tester, '6130000000028');
-    await scan(tester, 'حليب');
-    await scan(tester, 'قهوة');
-    await tester.sendKeyEvent(LogicalKeyboardKey.f8);
-    await settle(tester);
-    await shot(tester, '1-sale-desktop');
-  });
-
-  testWidgets('product detail desktop', (tester) async {
-    await openApp(tester, desktop, 1);
-    await tester.tap(find.text('المنتجات').first);
-    await settle(tester);
-    await shot(tester, '2-products-desktop');
-    await tester.tap(find.text('زيت مائدة 5 لتر'));
-    await settle(tester);
-    await shot(tester, '3-product-detail-desktop');
-  });
-
-  testWidgets('phone screens', (tester) async {
-    await openApp(tester, phone, 2);
-    await scan(tester, 'زيت');
-    await scan(tester, 'سكر');
-    await shot(tester, '4-sale-phone');
-
-    await tester.tap(find.text('المنتجات').first);
-    await settle(tester);
-    await shot(tester, '5-products-phone');
-
-    await tester.tap(find.text('الشراء').first);
-    await settle(tester);
-    await tester.tap(find.text('اختر المورد'));
-    await settle(tester);
-    await tester.tap(find.text('حسام').last);
-    await settle(tester);
-    await tester.enterText(find.byType(TextField).first, 'زيت');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await settle(tester);
-    await tester.enterText(find.byType(TextField).first, 'قهوة');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await settle(tester);
-    await shot(tester, '6-purchase-phone');
-
-    await tester.tap(find.text('الموردون').first);
-    await settle(tester);
-    await shot(tester, '7-suppliers-phone');
-  });
-
-  testWidgets('pro v1 desktop', (tester) async {
-    await openApp(tester, desktop, 1, pro: true);
-    await tester.tap(find.text('لوحة القيادة').first);
-    await settle(tester);
-    await shot(tester, '8-dashboard-desktop');
-    await tester.tap(find.text('الزبائن والديون').first);
-    await settle(tester);
-    await shot(tester, '9-customers-desktop');
-    await tester.tap(find.text('كريم بوزيد'));
-    await settle(tester);
-    await shot(tester, '10-customer-statement-desktop');
-    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
-    await settle(tester);
-    await tester.tap(find.text('الصندوق والمصاريف').first);
-    await settle(tester);
-    await shot(tester, '11-cash-desktop');
-  });
-
-  testWidgets('pro v1 phone', (tester) async {
-    await openApp(tester, phone, 2, pro: true);
-    for (final (menu, name) in [
-      ('menuDashboard', '12-dashboard-phone'),
-      ('menuCustomers', '13-customers-phone'),
-      ('menuCash', '14-cash-phone'),
-    ]) {
-      await tester.tap(find.byKey(const Key('moreMenu')));
+  for (final (size, name) in [
+    (const Size(1366, 768), '01-cashier-1366x768'),
+    (const Size(1920, 1080), '02-cashier-1920x1080'),
+    (const Size(1024, 768), '03-cashier-1024x768'),
+  ]) {
+    testWidgets('cashier $name', (tester) async {
+      await openApp(tester, size, 1, pro: true);
+      await scan(tester, '6130000000011');
+      await scan(tester, '6130000000011');
+      await scan(tester, '6130000000028');
+      await scan(tester, '6130000000042');
+      await tester.tap(find.byKey(const Key('panel-top')));
       await settle(tester);
-      await tester.tap(find.byKey(Key(menu)));
+      await tester.enterText(find.byKey(const Key('paid')), '1000');
       await settle(tester);
       await shot(tester, name);
-      if (menu == 'menuCustomers') {
-        await tester.tap(find.text('كريم بوزيد'));
-        await settle(tester);
-        await shot(tester, '15-customer-statement-phone');
-        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
-        await settle(tester);
-      }
-      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    });
+  }
+
+  testWidgets('cashier touch mode with number pad', (tester) async {
+    final s = await openApp(tester, const Size(1366, 900), 1, pro: true);
+    await tester.runAsync(() => s.ui.pos.update(s.ui.pos.value.withMode(PosMode.touch)));
+    await settle(tester);
+    await scan(tester, '6130000000035');
+    await scan(tester, '6130000000059');
+    await shot(tester, '04-cashier-touch');
+  });
+
+  testWidgets('held invoices and customer picker', (tester) async {
+    await openApp(tester, const Size(1366, 768), 1, pro: true);
+    await scan(tester, '6130000000011');
+    await tester.sendKeyEvent(LogicalKeyboardKey.f7);
+    await settle(tester);
+    await scan(tester, '6130000000028');
+    await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+    await settle(tester);
+    await shot(tester, '05-held-invoices');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await settle(tester);
+    await shot(tester, '06-customer-picker');
+  });
+
+  testWidgets('home desktop and settings', (tester) async {
+    await openApp(tester, desktop, 1, pro: true);
+    await tester.tap(find.text('الرئيسية').first);
+    await settle(tester);
+    await shot(tester, '07-home-desktop');
+    await tester.tap(find.byKey(const Key('home-settings')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('openShortcuts')));
+    await settle(tester);
+    await shot(tester, '08-shortcuts-settings');
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('openPosLayout')));
+    await settle(tester);
+    await shot(tester, '09-cashier-layout-settings');
+  });
+
+  testWidgets('phone', (tester) async {
+    await openApp(tester, phone, 2, pro: true);
+    await scan(tester, '6130000000011');
+    await scan(tester, '6130000000028');
+    await shot(tester, '10-cashier-phone');
+    await tester.tap(find.text('الرئيسية').first);
+    await settle(tester);
+    await shot(tester, '11-home-phone');
+    await tester.tap(find.byKey(const Key('home-dashboard')));
+    await settle(tester);
+    await shot(tester, '12-dashboard-phone');
+  });
+
+  testWidgets('english and french', (tester) async {
+    for (final (lang, name) in [('en', '13-cashier-english'), ('fr', '14-cashier-french')]) {
+      tester.view.physicalSize = const Size(1366, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late Services s;
+      await tester.runAsync(() async => s = await seed());
+      await tester.pumpWidget(MlkSyncStoreApp(
+          services: s, fontFamily: font, locale: LocaleController(initial: Locale(lang))));
       await settle(tester);
+      await scan(tester, '6130000000011');
+      await scan(tester, '6130000000028');
+      await shot(tester, name);
     }
+  });
+
+  testWidgets('other screens desktop', (tester) async {
+    await openApp(tester, desktop, 1, pro: true);
+    await tester.tap(find.text('المنتجات').first);
+    await settle(tester);
+    await shot(tester, '15-products-desktop');
+    await tester.tap(find.text('لوحة القيادة').first);
+    await settle(tester);
+    await shot(tester, '16-dashboard-desktop');
+    await tester.tap(find.text('الزبائن والديون').first);
+    await settle(tester);
+    await shot(tester, '17-customers-desktop');
   });
 }

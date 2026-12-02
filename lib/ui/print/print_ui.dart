@@ -2,10 +2,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../services/invoice_service.dart';
 import '../../services/print_service.dart';
+import '../prefs.dart';
+import '../services_scope.dart';
 import '../common.dart';
 
 /// Print service with the app's Arabic font.
@@ -27,6 +31,56 @@ Future<void> printPdf(BuildContext context, Uint8List bytes, String name) async 
   } catch (e) {
     if (context.mounted) context.toast('${context.t['printFailed']}: $e');
   }
+}
+
+/// Page format of the receipt paper chosen in the settings.
+PdfPageFormat paperFormat(InvoicePaper p) => switch (p) {
+      InvoicePaper.roll58 => PdfPageFormat.roll57,
+      InvoicePaper.roll80 => PdfPageFormat.roll80,
+      InvoicePaper.a5 => PdfPageFormat.a5,
+      InvoicePaper.a4 => PdfPageFormat.a4,
+    };
+
+/// The PDF of a sale invoice on the chosen paper (null: unknown invoice).
+Future<Uint8List?> saleInvoicePdf(BuildContext context, String saleId,
+    {int? paidCentimes, int changeCentimes = 0}) async {
+  final services = ServicesScope.of(context);
+  final lang = context.lang;
+  final t = context.t;
+  final paper = services.ui.paper.value;
+  final inv = InvoiceService(services.db);
+  final s = await inv.byId(saleId);
+  if (s == null) return null;
+  final lines = await inv.lines(saleId, lang);
+  final debt = await inv.debtOf(saleId);
+  final db = services.db;
+  final shop = await db.readSetting('shop.name') ?? await db.readSetting('link.shop') ?? '';
+  final ps = await printService();
+  return ps.invoicePdf(
+    shopName: shop,
+    number: s.displayNumber,
+    at: s.at,
+    source: s.fromThisDevice ? t['thisDevice'] : (s.deviceName ?? t['phoneDevice']),
+    lines: [for (final l in lines) (name: l.productName, qty: l.qty, unitPriceCentimes: l.unitPriceCentimes)],
+    totalCentimes: s.totalCentimes,
+    returnedCentimes: s.returnedCentimes,
+    cancelled: s.cancelled,
+    format: paperFormat(paper),
+    paidCentimes: paidCentimes,
+    changeCentimes: changeCentimes,
+    debtCentimes: debt,
+    lang: lang,
+  );
+}
+
+/// Prints a sale invoice (reprint included) on the chosen paper.
+Future<void> printSaleInvoice(BuildContext context, String saleId,
+    {int? paidCentimes, int changeCentimes = 0}) async {
+  final bytes = await saleInvoicePdf(context, saleId, paidCentimes: paidCentimes, changeCentimes: changeCentimes);
+  if (bytes == null || !context.mounted) return;
+  final s = await InvoiceService(ServicesScope.of(context).db).byId(saleId);
+  if (!context.mounted) return;
+  await printPdf(context, bytes, 'invoice-${s?.displayNumber ?? saleId}');
 }
 
 /// Shares (or saves) a PDF: WhatsApp, e-mail, files…

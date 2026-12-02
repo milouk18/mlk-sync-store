@@ -224,7 +224,8 @@ jobs:
     needs: test
     if: >-
       github.ref == 'refs/heads/feat/phase1-foundation' ||
-      (github.ref == 'refs/heads/feat/pro-v1-complete' && contains(github.event.head_commit.message, '[shots]'))
+      (github.ref == 'refs/heads/feat/pro-v1-complete' && contains(github.event.head_commit.message, '[shots]')) ||
+      (github.ref == 'refs/heads/feat/pro-ui-redesign' && contains(github.event.head_commit.message, '[shots]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -249,7 +250,7 @@ jobs:
       - run: flutter test --update-goldens screenshots/
       - name: Push to the screenshots branch
         env:
-          SHOTS_BRANCH: ${{ github.ref == 'refs/heads/feat/pro-v1-complete' && 'screenshots-pro-v1' || 'screenshots' }}
+          SHOTS_BRANCH: ${{ github.ref == 'refs/heads/feat/pro-ui-redesign' && 'screenshots-ui-redesign' || (github.ref == 'refs/heads/feat/pro-v1-complete' && 'screenshots-pro-v1' || 'screenshots') }}
         if: always()
         run: |
           cd screenshots/shots

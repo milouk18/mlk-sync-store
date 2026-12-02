@@ -15,7 +15,7 @@ class LocaleController extends ValueNotifier<Locale> {
     final code = await db.readSetting(_key);
     return LocaleController(
       db: db,
-      initial: Locale(code == 'fr' ? 'fr' : 'ar'),
+      initial: Locale(const ['fr', 'en'].contains(code) ? code! : 'ar'),
     );
   }
 
@@ -25,6 +25,10 @@ class LocaleController extends ValueNotifier<Locale> {
     _db?.writeSetting(_key, locale.languageCode);
   }
 
-  void toggle() =>
-      value = Locale(value.languageCode == 'ar' ? 'fr' : 'ar');
+  /// Next language: العربية → Français → English → العربية.
+  void toggle() => value = Locale(switch (value.languageCode) {
+        'ar' => 'fr',
+        'fr' => 'en',
+        _ => 'ar',
+      });
 }

@@ -11,6 +11,7 @@ import '../services/sale_service.dart';
 import '../sync/sync_client.dart';
 import '../sync/sync_server.dart';
 import '../sync/sync_store.dart';
+import 'prefs.dart';
 
 /// The app's services, shared by every screen.
 class Services {
@@ -36,6 +37,9 @@ class Services {
 
   final AppDatabase db;
   late final BackupService backup = BackupService(db);
+
+  /// Cashier layout, shortcuts, home tiles, receipt paper of this device.
+  late final UiPrefs ui = UiPrefs(db);
   late final CatalogService catalog;
   final PurchaseService purchases;
   late final SaleService sales;

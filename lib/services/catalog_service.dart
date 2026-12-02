@@ -100,7 +100,7 @@ class ProductView {
 
   /// Display name in the user's language (Arabic when no French name).
   String nameFor(String languageCode) =>
-      languageCode == 'fr' && (product.nameFr ?? '').isNotEmpty
+      languageCode != 'ar' && (product.nameFr ?? '').isNotEmpty
           ? product.nameFr!
           : product.nameAr;
 
@@ -394,6 +394,34 @@ class CatalogService {
       await (db.delete(db.products)..where((x) => x.id.equals(productId))).go();
     });
     onCommitted?.call();
+  }
+
+  /// Products (not archived) of a category, by name; [category] null or
+  /// empty: products without a category.
+  Future<List<ProductView>> byCategory(String? category, {int limit = 60}) async {
+    final q = db.select(db.products)
+      ..where((p) =>
+          p.archived.equals(false) &
+          ((category == null || category.isEmpty)
+              ? (p.category.isNull() | p.category.equals(''))
+              : p.category.equals(category)))
+      ..orderBy([(p) => OrderingTerm.asc(p.nameAr)])
+      ..limit(limit);
+    return [for (final p in await q.get()) await productView(p.id)];
+  }
+
+  /// Products by id, in the same order, skipping unknown or archived ones.
+  Future<List<ProductView>> viewsOf(List<String> ids) async {
+    final out = <ProductView>[];
+    for (final id in ids) {
+      try {
+        final v = await productView(id);
+        if (!v.product.archived) out.add(v);
+      } on ProductNotFoundException {
+        continue;
+      }
+    }
+    return out;
   }
 
   /// Categories already used, for the product form.

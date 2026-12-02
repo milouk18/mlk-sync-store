@@ -16,6 +16,10 @@ extension UiContext on BuildContext {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
+/// True on a screen opened on top of another (it has a title bar with a
+/// back arrow): the screen does not repeat its title inside.
+bool openedOnTop(BuildContext context) => ModalRoute.of(context)?.isFirst == false;
+
 String tierLabel(AppLocalizations t, PriceTier tier) => t[tier.name];
 
 String fmtDate(DateTime? d) => d == null

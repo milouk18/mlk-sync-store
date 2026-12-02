@@ -36,6 +36,8 @@ Future<void> main() async {
     await client.start();
   }
   final services = Services(db, hub: hub, client: client);
+  // Shortcuts, cashier layout, home tiles, receipt paper of this device.
+  await services.ui.ensureLoaded();
   // One automatic backup a day (the last ones are kept), a minute after
   // start so it never slows the opening.
   Timer(const Duration(minutes: 1), () => services.backup.autoBackupIfDue());

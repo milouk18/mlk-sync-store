@@ -63,9 +63,11 @@ class _CustomersPageState extends State<CustomersPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
-          Text(t['customers'],
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
+          if (!openedOnTop(context)) ...[
+            Text(t['customers'],
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+          ],
           Card(
             child: ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),

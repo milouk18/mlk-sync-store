@@ -47,7 +47,7 @@ class InventoryLine {
   final int? lastCountQty;
 
   String nameFor(String lang) =>
-      lang == 'fr' && (nameFr ?? '').isNotEmpty ? nameFr! : nameAr;
+      lang != 'ar' && (nameFr ?? '').isNotEmpty ? nameFr! : nameAr;
 
   Map<String, dynamic> toJson() => {
         'productId': productId,

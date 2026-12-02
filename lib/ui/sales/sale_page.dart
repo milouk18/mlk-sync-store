@@ -1017,13 +1017,8 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
-  Widget _initial(ProductView v) {
-    final n = v.nameFor(context.lang).trim();
-    return Center(
-      child: Text(n.isEmpty ? '?' : n.characters.first,
-          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Brand.primary)),
-    );
-  }
+  Widget _initial(ProductView v) =>
+      Center(child: Icon(Icons.inventory_2_outlined, size: 30, color: Brand.primary.withValues(alpha: 0.7)));
 
   Widget _cartTable() {
     final tx = context.t;

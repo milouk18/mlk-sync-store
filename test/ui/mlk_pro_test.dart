@@ -213,6 +213,8 @@ void main() {
       expect(find.byKey(const Key('mi-darkMode')), findsOneWidget);
       await tester.tapAt(const Offset(5, 760));
       await settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('menu-modules')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('menu-modules')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('mi-modules')));
@@ -237,6 +239,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('mi-darkMode')));
     await settle(tester);
+    // The theme change is animated.
+    await tester.pump(const Duration(seconds: 1));
     final ctx = tester.element(find.byKey(const Key('toolbar')));
     expect(Theme.of(ctx).brightness, Brightness.dark);
     // ServicesScope still the same services.

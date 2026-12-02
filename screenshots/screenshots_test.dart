@@ -398,10 +398,14 @@ void main() {
       // Products from the side bar (the cashier screen has no menus).
       await tester.tap(find.text(const {'ar': 'المنتجات', 'fr': 'Produits', 'en': 'Products'}[lang]!).first);
       await settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('menu-sales')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('menu-sales')));
       await settle(tester);
       await shot(tester, '$prefix-$lang-desktop-menu');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('menu-modules')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('menu-modules')));
       await settle(tester);

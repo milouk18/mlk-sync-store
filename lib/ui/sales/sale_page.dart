@@ -1025,7 +1025,8 @@ class _SalePageState extends State<SalePage> {
     );
     return LayoutBuilder(builder: (context, c) {
       // Narrow: the price tiers go under the search field.
-      if (c.maxWidth < 640) {
+      // (760: the English tier names need more room than the Arabic ones.)
+      if (c.maxWidth < 760) {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           field,
           const SizedBox(height: Gap.s),

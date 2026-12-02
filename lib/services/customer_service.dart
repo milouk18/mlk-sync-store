@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../data/database.dart';
+import '../domain/digits.dart';
+import '../domain/text_search.dart';
 
 /// A customer with the same name or phone already exists.
 class DuplicateCustomerException implements Exception {
@@ -59,8 +61,9 @@ class CustomerService {
   final Future<void> Function(String paymentId)? onPaymentInTransaction;
   final void Function()? onCommitted;
 
-  static String _norm(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-  static String _digits(String? s) => (s ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  /// «أحمد» and «احمد», «Karim » and «karim» are the same name.
+  static String _norm(String s) => foldText(s);
+  static String _digits(String? s) => normalizeDigits(s ?? '').replaceAll(RegExp(r'[^0-9]'), '');
 
   /// An existing customer with the same name, or the same phone number.
   Future<Customer?> findDuplicate(String name, String? phone) async {
@@ -144,7 +147,9 @@ class CustomerService {
     final q = _norm(query);
     final out = [
       for (final c in await db.select(db.customers).get())
-        if (q.isEmpty || _norm(c.name).contains(q) || (c.phone ?? '').contains(q))
+        if (q.isEmpty ||
+            _norm(c.name).contains(q) ||
+            (_digits(q).isNotEmpty && _digits(c.phone).contains(_digits(q))))
           if (!debtorsOnly || (b[c.id] ?? 0) > 0) CustomerBalance(c, b[c.id] ?? 0),
     ];
     out.sort((a, c) {
@@ -161,9 +166,11 @@ class CustomerService {
   /// Records money paid back (partial or full). Never more than owed.
   Future<String> recordPayment(String customerId, int amountCentimes,
       {String? note, DateTime? at}) async {
-    final owed = await balanceOf(customerId);
-    if (amountCentimes <= 0 || amountCentimes > owed) throw InvalidPaymentException(owed);
     final id = await db.transaction(() async {
+      // Checked inside the transaction: two payments typed at the same time
+      // (double tap) can never take the debt below zero.
+      final owed = await balanceOf(customerId);
+      if (amountCentimes <= 0 || amountCentimes > owed) throw InvalidPaymentException(owed);
       final pid = newId();
       await db.into(db.customerPayments).insert(CustomerPaymentsCompanion.insert(
             id: Value(pid),

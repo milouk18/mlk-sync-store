@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../domain/digits.dart';
 import '../../domain/period.dart';
 import '../../l10n/app_localizations.dart';
 import '../../sync/protocol.dart';
@@ -136,8 +137,10 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
       ),
     );
     if (ok != true || !mounted) return;
-    final addr = parseManualAddress(address.text);
-    if (addr == null || !RegExp(r'^\d{6}$').hasMatch(code.text.trim())) {
+    // An Arabic keyboard types ١٩٢٫١٦٨… and ١٢٣٤٥٦: read them as digits.
+    final addr = parseManualAddress(normalizeDigits(address.text));
+    final pairCode = normalizeDigits(code.text).trim();
+    if (addr == null || !RegExp(r'^\d{6}$').hasMatch(pairCode)) {
       setState(() => pairProblem = SyncProblem.invalidQr);
       return;
     }
@@ -169,7 +172,7 @@ class _LinkPhonePageState extends State<LinkPhonePage> {
     await _pair(PairingInfo(
         hosts: [probe.host],
         port: probe.port,
-        code: code.text.trim(),
+        code: pairCode,
         fingerprint: probe.fingerprint,
         shopName: probe.shopName));
   }

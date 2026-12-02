@@ -1,15 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../domain/digits.dart';
 import '../../services/inventory_service.dart';
 import '../common.dart';
 import '../services_scope.dart';
 
-int? _parseQty(String raw) {
-  final s = raw.trim().replaceAllMapped(
-      RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
-  return int.tryParse(s);
-}
+int? _parseQty(String raw) => parseQty(raw);
 
 /// «إدخال / إخراج»: puts units in or takes them out by hand. True when saved.
 Future<bool> showStockAdjustDialog(BuildContext context,

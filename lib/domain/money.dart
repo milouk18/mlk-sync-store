@@ -1,6 +1,8 @@
 /// Money helpers. All amounts are integer centimes (1 DA = 100 centimes).
 library;
 
+import 'digits.dart';
+
 /// Integer division rounded toward positive infinity, correct for negatives.
 int ceilDiv(int numerator, int denominator) {
   if (denominator <= 0) {
@@ -43,15 +45,29 @@ String formatDzd(int centimes, String locale) {
   return '$amount $symbol';
 }
 
-/// Reads an amount typed in dinars ("180", "180,5", "1 200") as centimes.
+/// [centimes] as text to put in an amount field: «180», or «123.45» when
+/// there are centimes (never rounded away, unlike `toStringAsFixed(0)`).
+String dzdInput(int centimes) {
+  final neg = centimes < 0 ? '-' : '';
+  final a = centimes.abs();
+  final cents = a % 100;
+  return cents == 0
+      ? '$neg${a ~/ 100}'
+      : '$neg${a ~/ 100}.${cents.toString().padLeft(2, '0')}';
+}
+
+/// Reads an amount typed in dinars ("180", "180,5", "1 200", or with
+/// Arabic digits "١٨٠٫٥") as centimes.
 /// Returns null for empty or invalid input and for negative amounts.
 int? parseDzd(String input) {
-  final s = input
+  final s = normalizeDigits(input)
       .trim()
       .replaceAll(' ', '')
       .replaceAll(thousandsSeparator, '')
       .replaceAll(',', '.');
-  if (s.isEmpty) return null;
+  // Digits and one decimal point only (no «1e3», «Infinity», «-5»), and
+  // never more than ten billion dinars: a typing slip, not a price.
+  if (!RegExp(r'^(\d{1,10}(\.\d*)?|\.\d+)$').hasMatch(s)) return null;
   final v = double.tryParse(s);
   if (v == null || v < 0) return null;
   return (v * 100).round();

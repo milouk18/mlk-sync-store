@@ -126,11 +126,24 @@ class SaleService {
   /// Next invoice number of this device: `<block>-<sequence>`, the block
   /// being 000 on the computer and the one the computer gave each phone, so
   /// numbers never repeat across the shop's devices.
+  ///
+  /// The counter never goes back below the highest number already on this
+  /// device's invoices (a counter lost or restored from an older backup
+  /// would otherwise print the same number twice).
   Future<String> nextInvoiceNumber() async {
     final block = int.tryParse(await db.readSetting(barcodeBlockKey) ?? '') ?? 0;
-    final seq = (int.tryParse(await db.readSetting('sale.seq') ?? '') ?? 0) + 1;
+    final prefix = (block % 1000).toString().padLeft(3, '0');
+    final stored = int.tryParse(await db.readSetting('sale.seq') ?? '') ?? 0;
+    final used = (await db.customSelect(
+      "SELECT coalesce(MAX(CAST(substr(number, 5) AS INTEGER)), 0) AS m FROM sales "
+      "WHERE device_id = 'local' AND number LIKE ?1",
+      variables: [Variable.withString('$prefix-%')],
+      readsFrom: {db.sales},
+    ).getSingle())
+        .read<int>('m');
+    final seq = (stored > used ? stored : used) + 1;
     await db.writeSetting('sale.seq', '$seq');
-    return '${(block % 1000).toString().padLeft(3, '0')}-${seq.toString().padLeft(6, '0')}';
+    return '$prefix-${seq.toString().padLeft(6, '0')}';
   }
 
   /// Per product of the invoice: sold, already returned, unit price.
@@ -243,13 +256,6 @@ class SaleService {
       await (db.update(db.sales)..where((s) => s.id.equals(saleId)))
           .write(SalesCompanion(cancelledAt: Value(at)));
     }
-  }
-
-  Future<String> addCustomer({required String name, String? phone}) async {
-    final id = newId();
-    await db.into(db.customers).insert(
-        CustomersCompanion.insert(id: Value(id), name: name, phone: Value(phone)));
-    return id;
   }
 
   Future<List<Customer>> customers() =>

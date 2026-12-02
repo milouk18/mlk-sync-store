@@ -180,6 +180,14 @@ class SyncServer {
         return await _json(req, 200, await store.buildSnapshot());
       }
       return await _json(req, 404, {'error': 'not_found'});
+    } on _TooLarge {
+      try {
+        await _json(req, 413, {'error': 'too_large'});
+      } catch (_) {}
+    } on FormatException {
+      try {
+        await _json(req, 400, {'error': 'bad_request'});
+      } catch (_) {}
     } catch (e, st) {
       debugPrint('sync server: $e\n$st');
       try {
@@ -188,17 +196,34 @@ class SyncServer {
     }
   }
 
-  Future<Map<String, dynamic>> _body(HttpRequest req) async {
-    final text = await utf8.decodeStream(req);
-    return (jsonDecode(text) as Map).cast<String, dynamic>();
+  /// Largest request body a paired phone may send (a batch of sales or
+  /// changes is far smaller); pairing requests are tiny and come from
+  /// devices not yet trusted, so they get much less.
+  static const maxBodyBytes = 16 * 1024 * 1024;
+  static const maxPairBodyBytes = 4 * 1024;
+
+  Future<Map<String, dynamic>> _body(HttpRequest req, {int maxBytes = maxBodyBytes}) async {
+    if (req.contentLength > maxBytes) throw const _TooLarge();
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in req) {
+      bytes.add(chunk);
+      // Stop reading at once: a device on the shop's Wi-Fi must not be able
+      // to fill the computer's memory with an endless request.
+      if (bytes.length > maxBytes) throw const _TooLarge();
+    }
+    final json = jsonDecode(utf8.decode(bytes.takeBytes()));
+    if (json is! Map) throw const FormatException('not a JSON object');
+    return json.cast<String, dynamic>();
   }
 
   Future<void> _pair(HttpRequest req) async {
-    final b = await _body(req);
+    final b = await _body(req, maxBytes: maxPairBodyBytes);
     final code = '${b['code'] ?? ''}';
     final deviceId = '${b['deviceId'] ?? ''}';
     final name = '${b['deviceName'] ?? ''}'.trim();
-    if (deviceId.isEmpty) return _json(req, 400, {'error': 'bad_request'});
+    if (deviceId.isEmpty || deviceId.length > 64) {
+      return _json(req, 400, {'error': 'bad_request'});
+    }
 
     final c = _code;
     if (c == null || !DateTime.now().isBefore(c.expiresAt)) {
@@ -218,7 +243,9 @@ class SyncServer {
     final token = randomToken();
     await db.into(db.pairedDevices).insertOnConflictUpdate(PairedDevicesCompanion.insert(
           id: deviceId,
-          name: name.isEmpty ? deviceId.substring(0, 6) : name,
+          name: name.isEmpty
+              ? deviceId.substring(0, deviceId.length < 6 ? deviceId.length : 6)
+              : (name.length > 60 ? name.substring(0, 60) : name),
           tokenHash: hashToken(token),
           pairedAt: Value(DateTime.now()),
           lastSeenAt: Value(DateTime.now()),
@@ -360,4 +387,9 @@ class SyncServer {
       debugPrint('discovery off: $e');
     }
   }
+}
+
+/// A request body larger than allowed (answered 413).
+class _TooLarge implements Exception {
+  const _TooLarge();
 }

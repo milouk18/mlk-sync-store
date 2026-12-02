@@ -529,8 +529,43 @@ class AppDatabase extends _$AppDatabase {
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+          await createIndexes();
         },
       );
+
+  /// Indexes on the columns every screen filters on. Stock is a sum of
+  /// movements per product, invoices are read by sale, statements by
+  /// customer…: without them each of these reads the whole table, which
+  /// gets slow after a few months of sales. «IF NOT EXISTS»: created once,
+  /// on new and on upgraded files alike; they change no data, so the
+  /// layout version and the backups stay the same.
+  static const indexes = {
+    'idx_stock_movements_product': 'stock_movements (product_id, batch_id)',
+    'idx_stock_movements_ref': 'stock_movements (ref_id)',
+    'idx_sale_lines_sale': 'sale_lines (sale_id)',
+    'idx_sale_lines_product': 'sale_lines (product_id)',
+    'idx_sales_at': 'sales (at)',
+    'idx_sales_customer': 'sales (customer_id)',
+    'idx_sales_number': 'sales (number)',
+    'idx_sale_returns_sale': 'sale_returns (sale_id)',
+    'idx_sale_returns_at': 'sale_returns (at)',
+    'idx_sale_return_lines_return': 'sale_return_lines (return_id)',
+    'idx_purchase_lines_purchase': 'purchase_lines (purchase_id)',
+    'idx_purchase_lines_product': 'purchase_lines (product_id)',
+    'idx_batches_product': 'batches (product_id)',
+    'idx_product_barcodes_product': 'product_barcodes (product_id)',
+    'idx_customer_payments_customer': 'customer_payments (customer_id)',
+    'idx_cash_entries_at': 'cash_entries (at)',
+    'idx_stock_counts_product': 'stock_counts (product_id, at)',
+    'idx_sync_outbox_state': 'sync_outbox (state)',
+    'idx_sync_ops_state': 'sync_ops (state, kind)',
+  };
+
+  Future<void> createIndexes() async {
+    for (final e in indexes.entries) {
+      await customStatement('CREATE INDEX IF NOT EXISTS ${e.key} ON ${e.value}');
+    }
+  }
 
   Future<bool> _hasTable(String name) async => (await customSelect(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",

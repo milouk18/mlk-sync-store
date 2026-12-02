@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
 import '../../domain/barcode.dart';
+import '../../domain/digits.dart';
 import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
@@ -14,13 +15,13 @@ import '../theme.dart';
 class _PLine {
   _PLine(this.view, int? cost)
       : cost = TextEditingController(
-            text: cost == null ? '' : (cost / 100).toStringAsFixed(0));
+            text: cost == null ? '' : dzdInput(cost));
   final ProductView view;
   final qty = TextEditingController(text: '1');
   final TextEditingController cost;
   DateTime? expiresOn;
 
-  int get q => int.tryParse(qty.text.trim()) ?? 0;
+  int get q => parseQty(qty.text) ?? 0;
   int? get c => parseDzd(cost.text);
 }
 
@@ -94,6 +95,7 @@ class _PurchasePageState extends State<PurchasePage> {
 
   Future<void> _save() async {
     final t = context.t;
+    if (busy) return; // a second tap while saving: one invoice only
     if (supplierId == null) return context.toast(t['chooseSupplier']);
     if (lines.isEmpty) return context.toast(t['addLine']);
     for (final l in lines) {

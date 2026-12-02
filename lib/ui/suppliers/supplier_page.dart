@@ -65,7 +65,28 @@ class _SupplierPageState extends State<SupplierPage> {
     );
     String? v(String k) => c[k]!.text.trim().isEmpty ? null : c[k]!.text.trim();
     if (ok != true || v('name') == null || !mounted) return;
-    await ServicesScope.of(context).catalog.addSupplier(
+    final catalog = ServicesScope.of(context).catalog;
+    final dup = await catalog.findDuplicateSupplier(v('name')!, phone: v('phone') ?? v('whatsapp'));
+    if (dup != null) {
+      if (!mounted) return;
+      final again = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(t['duplicateSupplier']),
+          content: Text('${t['duplicateSupplierBody']} ${dup.name}'
+              '${dup.phone == null ? '' : ' — ${dup.phone}'}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t['cancel'])),
+            FilledButton(
+                key: const Key('saveSupplierAnyway'),
+                onPressed: () => Navigator.pop(d, true),
+                child: Text(t['saveAnyway'])),
+          ],
+        ),
+      );
+      if (again != true || !mounted) return;
+    }
+    await catalog.addSupplier(
           name: v('name')!,
           phone: v('phone'),
           whatsapp: v('whatsapp'),

@@ -50,7 +50,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
 
   Future<void> _setPrice(Supplier supplier, int? current) async {
     final c = TextEditingController(
-        text: current == null ? '' : (current / 100).toStringAsFixed(0));
+        text: current == null ? '' : dzdInput(current));
     final t = context.t;
     final ok = await showDialog<bool>(
       context: context,

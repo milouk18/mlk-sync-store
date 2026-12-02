@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/barcode.dart';
+import '../../domain/digits.dart';
 import '../../domain/money.dart';
 import '../../domain/pricing.dart';
 import '../../services/catalog_service.dart';
@@ -42,14 +43,14 @@ class _ProductEditPageState extends State<ProductEditPage> {
   late final unit = TextEditingController(text: p?.unit ?? 'piece');
   late final minStock = TextEditingController(text: '${p?.minStock ?? 0}');
   late final margin = TextEditingController(
-      text: (p?.marginPercent ?? 20).toStringAsFixed(0));
+      text: _percentText(p?.marginPercent ?? 20));
   late bool tracksExpiry = p?.tracksExpiry ?? false;
   late final prices = {
     for (final tier in PriceTier.values)
       tier: TextEditingController(
           text: widget.view?.tierPrices[tier] == null
               ? ''
-              : (widget.view!.tierPrices[tier]! / 100).toStringAsFixed(0)),
+              : dzdInput(widget.view!.tierPrices[tier]!)),
   };
   List<String> categories = const [];
   bool saving = false;
@@ -82,9 +83,8 @@ class _ProductEditPageState extends State<ProductEditPage> {
             nameAr: nameAr.text.trim(),
             nameFr: nameFr.text.trim().isEmpty ? null : nameFr.text.trim(),
             unit: unit.text.trim().isEmpty ? 'piece' : unit.text.trim(),
-            minStock: int.tryParse(normalizeBarcode(minStock.text)) ?? 0,
-            marginPercent:
-                double.tryParse(normalizeBarcode(margin.text).replaceAll(',', '.')) ?? 20,
+            minStock: parseQty(minStock.text) ?? 0,
+            marginPercent: _parsePercent(margin.text) ?? 20,
             tracksExpiry: tracksExpiry,
             reference: reference.text,
             category: category.text,
@@ -254,4 +254,17 @@ class _ProductEditPageState extends State<ProductEditPage> {
       ),
     );
   }
+}
+
+/// 20 → «20», 12.5 → «12.5» (a margin with decimals is kept as typed).
+String _percentText(double v) => v == v.roundToDouble()
+    ? v.toStringAsFixed(0)
+    : v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+
+/// A margin typed by the user («20», «12,5», «١٢٫٥»); null when it is not
+/// a number from 0 to 1000.
+double? _parsePercent(String raw) {
+  final v = double.tryParse(
+      normalizeDigits(raw).replaceAll(RegExp(r'\s|%'), '').replaceAll(',', '.'));
+  return v == null || !v.isFinite || v < 0 || v > 1000 ? null : v;
 }

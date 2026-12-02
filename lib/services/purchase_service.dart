@@ -2,7 +2,6 @@ import 'package:drift/drift.dart';
 
 import '../data/database.dart';
 import '../domain/permissions.dart';
-import 'auth_service.dart';
 import '../domain/pricing.dart';
 import 'catalog_service.dart';
 

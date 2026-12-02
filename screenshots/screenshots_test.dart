@@ -16,6 +16,8 @@ import 'package:mlk_sync_store/services/catalog_service.dart';
 import 'package:mlk_sync_store/services/cash_service.dart';
 import 'package:mlk_sync_store/services/purchase_service.dart';
 import 'package:mlk_sync_store/services/sale_service.dart';
+import 'package:mlk_sync_store/domain/permissions.dart';
+import 'package:mlk_sync_store/ui/appearance.dart';
 import 'package:mlk_sync_store/ui/locale_controller.dart';
 import 'package:mlk_sync_store/ui/prefs.dart';
 import 'package:mlk_sync_store/ui/services_scope.dart';
@@ -275,5 +277,99 @@ void main() {
     await tester.tap(find.text('الزبائن والديون').first);
     await settle(tester);
     await shot(tester, '17-customers-desktop');
+  });
+
+  testWidgets('accounts: sign-in and cashier view', (tester) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late Services s;
+    await tester.runAsync(() async {
+      s = await seed();
+      await seedPro(s);
+      await s.auth.createUser(name: 'صاحب المحل', role: Role.owner, code: '9999');
+      await s.auth.createUser(name: 'كريم', role: Role.cashier, code: '1234');
+      await s.auth.createUser(name: 'سمير', role: Role.stock, code: '4321');
+      s.auth.signOut();
+      await s.auth.load();
+    });
+    await tester.pumpWidget(MlkSyncStoreApp(services: s, fontFamily: font));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('loginUser-كريم')));
+    await settle(tester);
+    await shot(tester, '18-sign-in');
+    await tester.runAsync(() async {
+      final u = (await s.auth.users()).firstWhere((x) => x.name == 'كريم');
+      await s.auth.signIn(u.id, '1234');
+    });
+    await settle(tester);
+    await scan(tester, '6130000000011');
+    await shot(tester, '19-cashier-account');
+    await tester.runAsync(() async {
+      s.auth.signOut();
+      final u = (await s.auth.users()).firstWhere((x) => x.name == 'صاحب المحل');
+      await s.auth.signIn(u.id, '9999');
+    });
+    await settle(tester);
+    await tester.tap(find.text('الإعدادات').first);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('openUsers')));
+    await settle(tester);
+    await shot(tester, '20-users');
+  });
+
+  testWidgets('invoices, inventory, settings desktop', (tester) async {
+    await openApp(tester, const Size(1366, 768), 1, pro: true);
+    await scan(tester, '6130000000011');
+    await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+    await settle(tester);
+    await tester.tap(find.text('الفواتير').first);
+    await settle(tester);
+    await shot(tester, '21-invoices-desktop');
+    await tester.tap(find.text('الجرد').first);
+    await settle(tester);
+    await shot(tester, '22-inventory-desktop');
+    await tester.tap(find.text('الإعدادات').first);
+    await settle(tester);
+    await shot(tester, '23-settings-desktop');
+  });
+
+  testWidgets('phone: products, invoices, settings', (tester) async {
+    await openApp(tester, phone, 2, pro: true);
+    await tester.tap(find.text('المنتجات').first);
+    await settle(tester);
+    await shot(tester, '24-products-phone');
+    await tester.tap(find.text('الفواتير').first);
+    await settle(tester);
+    await shot(tester, '25-invoices-phone');
+  });
+
+  testWidgets('dark mode', (tester) async {
+    for (final (size, ratio, name) in [
+      (const Size(1366, 768), 1.0, '26-cashier-dark'),
+      (phone, 2.0, '27-home-phone-dark'),
+    ]) {
+      tester.view.physicalSize = size * ratio;
+      tester.view.devicePixelRatio = ratio;
+      addTearDown(tester.view.reset);
+      late Services s;
+      await tester.runAsync(() async {
+        s = await seed();
+        await seedPro(s);
+      });
+      await tester.pumpWidget(MlkSyncStoreApp(
+          services: s,
+          fontFamily: font,
+          appearance: AppearanceController(initial: const Appearance(mode: ThemeMode.dark))));
+      await settle(tester);
+      if (name.contains('cashier')) {
+        await scan(tester, '6130000000011');
+        await scan(tester, '6130000000028');
+      } else {
+        await tester.tap(find.text('الرئيسية').first);
+        await settle(tester);
+      }
+      await shot(tester, name);
+    }
   });
 }

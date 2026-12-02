@@ -21,6 +21,7 @@ import 'package:mlk_sync_store/ui/appearance.dart';
 import 'package:mlk_sync_store/ui/locale_controller.dart';
 import 'package:mlk_sync_store/ui/prefs.dart';
 import 'package:mlk_sync_store/ui/services_scope.dart';
+import 'package:mlk_sync_store/ui/settings/settings_page.dart';
 
 const font = 'IBMPlexSansArabic';
 const desktop = Size(1280, 800);
@@ -227,6 +228,10 @@ void main() {
     await shot(tester, '07-home-desktop');
     await tester.tap(find.byKey(const Key('home-settings')));
     await settle(tester);
+    // The settings list is lazy: scroll to the cashier section.
+    await tester.dragUntilVisible(
+        find.byKey(const Key('openShortcuts')), find.byType(SettingsPage), const Offset(0, -200));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('openShortcuts')));
     await settle(tester);
     await shot(tester, '08-shortcuts-settings');
@@ -342,6 +347,9 @@ void main() {
     await tester.tap(find.text('الفواتير').first);
     await settle(tester);
     await shot(tester, '25-invoices-phone');
+    // Let the screens' timers end before the test does.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('dark mode', (tester) async {

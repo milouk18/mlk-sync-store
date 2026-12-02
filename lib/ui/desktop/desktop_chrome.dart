@@ -61,7 +61,6 @@ class DesktopMenuBar extends StatelessWidget {
                 // Compact: the 16 menus fit a 1366-pixel window.
                 style: const ButtonStyle(
                   padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 7)),
-                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
                   visualDensity: VisualDensity.compact,
                 ),
                 menuChildren: [
@@ -75,7 +74,8 @@ class DesktopMenuBar extends StatelessWidget {
                     ),
                   ],
                 ],
-                child: Text(g.label),
+                // Size only: the app's font family is kept.
+                child: Text(g.label, style: const TextStyle(fontSize: 13)),
               ),
           ],
         ),
